@@ -510,46 +510,14 @@ function sendClosureMail_(ss, d) {
     esc(String(d.opened.day).split('-').reverse().join('/')) + ' ' + pad_(d.opened.h) + ':' + pad_(d.opened.m) + ' → ' + pad_(d.h) + ':' + pad_(d.m) + '</div></div>' +
     ecartBox +
     '<div style="padding:4px 20px 20px;background:#FFFDF7;border-radius:0 0 12px 12px">' +
-    sec('1', 'TABLEAU DE BORD') + kpiBlock_(ss, d, f) +
-    sec('2', 'JOURNAL DE CAISSE', f(d.attendu) + ' DH attendus') +
-    tbl(row('Fond d\'ouverture', f(d.fond)) + row('+ Ventes espèces', f(d.especes)) + row('− Dépenses payées par la caisse', f(d.depCaisse)) +
-      row('= Espèces attendues', f(d.attendu), true) + (auto ? row('Espèces comptées', 'non comptées', true) : row('Espèces comptées', f(d.compte), true) + row('Écart', (d.ecart > 0 ? '+' : '') + f(d.ecart), true)) +
-      row('Carte (TPE)', f(d.carte)) + row('Fond laissé pour demain', f(d.fondLaisse)) + row(auto ? 'Espèces à retirer (théorique)' : 'Espèces retirées', f(d.retrait))) +
-    sec('3', 'JOURNAL DES VENTES', f(d.ca) + ' DH') +
+    sec('1', 'JOURNAL DES VENTES', f(d.ca) + ' DH') +
     sub('Tickets (' + J.length + ')') + tbl(J.map(function (x) { return row((x.annule ? '<s>' : '') + x.hm + ' · ' + esc(x.modes) + ' <span style="color:#888">— ' + esc(x.items) + '</span>' + (x.annule ? '</s> <b style="color:#E35A45">annulé</b>' : ''), x.annule ? '(' + f(x.total) + ')' : f(x.total)); }).join('') +
       (J.length ? row('TOTAL VENTES', f(d.ca) + ' DH', true) : '')) +
     sub('Par mode de paiement') + tbl(row('Espèces', f(d.especes)) + row('Carte', f(d.carte))) +
-    (function () {
-      var D = d.dash;
-      var bar = function (pct, col) { return '<div style="background:#EFE7D6;height:9px;border-radius:5px;width:100%"><div style="width:' + Math.max(1, Math.round(pct)) + '%;height:9px;border-radius:5px;background:' + (col || '#2E8B8B') + '"></div></div>'; };
-      var brow = function (label, pct, col, right, sub2) { return '<tr><td style="padding:6px 8px;border-bottom:1px solid #eee;width:38%">' + label + '</td><td style="padding:6px 8px;border-bottom:1px solid #eee;width:32%">' + bar(pct, col) + '</td><td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right;color:#6B7C84;white-space:nowrap">' + (sub2 || '') + '</td><td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right;font-weight:bold;white-space:nowrap">' + right + '</td></tr>'; };
-      var T = function (rows) { return '<table style="border-collapse:collapse;width:100%;font-size:14px">' + rows + '</table>'; };
-      if (!D) return sub('Par catégorie') + tbl((d.cats || []).sort(function (a, b) { return b.amount - a.amount; }).map(function (x) { return row(esc(x.name) + ' (' + x.qty + ')', f(x.amount)); }).join(''));
-      var ca = +d.ca || 1, out = '';
-      var cats = (D.cats || []).sort(function (a, b) { return b.amount - a.amount; }), mx = cats.length ? cats[0].amount || 1 : 1;
-      out += sub('Par catégorie') + T(cats.map(function (x) { return brow(esc(x.name), x.amount / mx * 100, x.color, f(x.amount), x.qty + ' art. · ' + Math.round(x.amount / ca * 100) + ' %'); }).join('') || '<tr><td style="color:#888;padding:6px">Aucune</td></tr>');
-      var GC = { 'Boissons': '#2F6F8F', 'Salé': '#E35A45', 'Sucré': '#C9A227', 'Extras': '#6B7C84' };
-      var gr = (D.groups || []).sort(function (a, b) { return b.amount - a.amount; }), gt = gr.reduce(function (a, x) { return a + x.amount; }, 0) || 1;
-      out += sub('Par famille') + T(gr.map(function (x) { return brow(esc(x.name), x.amount / gt * 100, GC[x.name] || '#999', Math.round(x.amount / gt * 100) + ' %', x.qty + ' art. · ' + f(x.amount) + ' DH'); }).join(''));
-      var hs = D.hours || [], mh = Math.max.apply(null, hs.map(function (x) { return x.ca; }).concat([1])), pk = hs.slice().sort(function (a, b) { return b.ca - a.ca; })[0];
-      out += sub('Ventes par heure' + (pk ? ' — heure de pointe : ' + pk.h + 'h' : '')) + T(hs.map(function (x) { return brow(x.h + 'h – ' + (x.h + 1) + 'h', x.ca / mh * 100, '#E35A45', f(x.ca), x.n + ' ticket(s)'); }).join(''));
-      var pr = D.prods || [], mq = pr.length ? pr[0].qty || 1 : 1;
-      out += sub('Top 10 produits') + T(pr.map(function (x, i) { return brow((i + 1) + '. ' + esc(x.name), x.qty / mq * 100, '#2E8B8B', f(x.amount), '× ' + x.qty); }).join(''));
-      if ((D.opts || []).length) out += sub('Choix les plus demandés') + tbl(D.opts.map(function (x) { return row(esc(x.name), '× ' + x.qty); }).join(''));
-      if ((D.unsold || []).length) out += sub('Pas vendus aujourd\'hui (' + D.unsold.length + ')') + '<div style="font-size:13px;color:#6B7C84;line-height:1.6">' + D.unsold.map(esc).join(' · ') + '</div>';
-      return out;
-    })() +
-    sub('Remises (' + f(d.remises) + ' DH) et offerts (' + f(d.offert) + ' DH)') + tbl(
-      (d.remList || []).map(function (x) { return row('Remise ticket ' + x.no + ' — ' + esc(x.motif) + ' <span style="color:#888">(' + esc(x.by) + ')</span>', f(x.amount)); }).join('') +
-      (d.offList || []).map(function (x) { return row('Offert ticket ' + x.no + ' — ' + esc(x.motif), f(x.amount)); }).join('')) +
-    sub('Annulations (' + (d.annulations || 0) + ')') + tbl((d.cancelled || []).map(function (x) { return row('Ticket ' + x.no + ' — ' + esc(x.motif) + ' <span style="color:#888">(' + esc(x.by) + ')</span>', f(x.total)); }).join('')) +
     (d.pending && d.pending.length ? sub('Commandes en attente non encaissées (' + d.pending.length + ')') + tbl(d.pending.map(function (x) { return row(esc(x.label), f(x.total)); }).join('')) : '') +
-    sec('4', 'JOURNAL DES DÉPENSES', f(d.dep) + ' DH') +
+    sec('2', 'JOURNAL DES DÉPENSES', f(d.dep) + ' DH') +
     sub('Dépenses (' + DJ.filter(function (x) { return !x.annule; }).length + ')') + tbl(DJ.map(function (x) { return row((x.annule ? '<s>' : '') + x.hm + ' · ' + esc(x.cat) + ' — ' + esc(x.label) + (x.sup ? ' (' + esc(x.sup) + ')' : '') + ' <span style="color:#888">' + esc(x.payer) + ', ' + esc(x.by) + '</span>' + (x.annule ? '</s> <b style="color:#E35A45">annulée</b>' : ''), x.annule ? '(' + f(x.amount) + ')' : f(x.amount)); }).join('') +
       (DJ.length ? row('TOTAL DÉPENSES', f(d.dep) + ' DH', true) : '')) +
-    (function () { var c = {}, py = {}; DJ.forEach(function (x) { if (x.annule) return; c[x.cat] = (c[x.cat] || 0) + x.amount; py[x.payer] = (py[x.payer] || 0) + x.amount; });
-      var kv = function (o) { return Object.keys(o).sort(function (a, b) { return o[b] - o[a]; }).map(function (k) { return row(esc(k), f(o[k])); }).join(''); };
-      return DJ.length ? sub('Par catégorie') + tbl(kv(c)) + sub('Par mode de paiement') + tbl(kv(py)) : ''; })() +
     '<p style="margin-top:22px;font-size:13px"><a href="' + ss.getUrl() + '" style="color:#E35A45;font-weight:bold">Ouvrir le dashboard complet →</a></p>' +
     '<p style="font-size:12px;color:#888">Ouvert par ' + esc(d.openedBy) + ' · clôturé par ' + esc(d.closedBy) + '</p></div></div>';
 
