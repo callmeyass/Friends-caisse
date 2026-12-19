@@ -203,6 +203,18 @@ table.list tr.cx td{color:#A99;text-decoration:line-through}
 table.list input{width:96px;height:40px;padding:0 10px;border-radius:10px;border:1px solid var(--line);text-align:right;background:var(--white)}
 table.list input:focus{border-color:var(--teal);outline:none;box-shadow:0 0 0 3px rgba(42,122,120,.14)}
 .r{text-align:right}
+.dgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px}
+.cbar{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 62px 78px 40px;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line2);font-size:14px}
+.cbar .cn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cbar .cb{height:10px;background:var(--line2);border-radius:6px;overflow:hidden}.cbar .cb i{display:block;height:100%;border-radius:6px}
+.cbar .cq{color:var(--muted);text-align:right}.cbar b{text-align:right}.cbar .cp{color:var(--muted);text-align:right;font-size:12px}
+.donut{width:170px;height:170px;border-radius:50%;margin:6px auto 14px;display:grid;place-items:center}.donut>div{width:108px;height:108px;border-radius:50%;background:#fff;display:grid;place-items:center;align-content:center;text-align:center}
+.donut b{font-size:18px}.donut small{color:var(--muted)}
+.lg{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line2);font-size:14px}.lg i{width:12px;height:12px;border-radius:3px;flex:none}.lg span{margin-left:auto;color:var(--muted)}
+.hbars{display:flex;align-items:flex-end;gap:6px;height:170px;padding:18px 4px 0;border-bottom:1px solid var(--line2)}
+.hb{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;position:relative}.hb i{display:block;width:100%;max-width:42px;background:var(--coral);border-radius:6px 6px 0 0;min-height:2px}
+.hb span{font-size:11px;color:var(--muted);margin-top:4px}.hb em{font-style:normal;font-size:11px;color:var(--petrol);font-weight:700;margin-bottom:3px}
+.kpi small.dl{display:block;font-size:11.5px;font-weight:700;margin-top:3px}.kpi small.up{color:#1E7B4F}.kpi small.dn{color:#C0392B}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips span{background:var(--paper);border:1px solid var(--line2);border-radius:999px;padding:4px 10px;font-size:12.5px;color:var(--muted)}
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
 .kpi{background:var(--paper);border:1px solid var(--line2);border-radius:16px;padding:14px 16px}
 .kpi span{font:600 11px var(--fb);letter-spacing:1.1px;color:var(--muted);text-transform:uppercase}
@@ -428,7 +440,7 @@ function migrate(){
 }
 migrate();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='14';
+const APP_VERSION='15';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -771,24 +783,88 @@ function printRuler(){const p=$('#print');pageCSS(80);p.style.width='80mm';p.sty
 function doPrint(html){const p=$('#print');p.style.fontSize=(S.settings.ticket?.size||12)+'px';p.innerHTML=html;geo(p);document.body.classList.add('printing');fitLines(p);document.body.classList.remove('printing');setTimeout(()=>{try{window.print()}catch(e){}},50)}
 
 /* ================= Tickets ================= */
+let JTab='dash';
+function dashData(){
+  const R=buildReport();const T=S.tickets.filter(t=>t.session===S.session?.id&&t.status==='paid');
+  const prods={},opts={},groups={},cats={},hours={};let arts=0;
+  for(const t of T){const h=new Date(t.date).getHours();(hours[h]=hours[h]||{ca:0,n:0}).ca+=t.total;hours[h].n++;
+    for(const l of t.lines){const v=l.offert?0:l.price*l.qty;arts+=l.qty;
+      const p=prods[l.name]||(prods[l.name]={qty:0,amount:0});p.qty+=l.qty;p.amount+=v;
+      const c=S.cats.find(x=>x.id===l.cat);const cn=c?.name||'Autre',g=c?.group||'Autre';
+      const k=cats[cn]||(cats[cn]={qty:0,amount:0,color:c?.color||'#888'});k.qty+=l.qty;k.amount+=v;
+      const G=groups[g]||(groups[g]={qty:0,amount:0});G.qty+=l.qty;G.amount+=v;
+      if(l.opt)String(l.opt).split(/\s*·\s*/).forEach(o=>{o=o.replace(/\s*\(\+[^)]*\)/,'').trim();if(o)opts[o]=(opts[o]||0)+l.qty})}}
+  const sold=new Set(Object.keys(prods));const unsold=S.prods.filter(p=>p.active&&!sold.has(p.name));
+  // comparaisons avec les clôtures précédentes
+  const zs=(S.zs||[]).filter(z=>z.report);const now=new Date();
+  const same=zs.filter(z=>new Date(z.openedAt||z.date).getDay()===now.getDay()).slice(-1)[0];
+  const last7=zs.slice(-7);const avg=f=>last7.length?last7.reduce((a,z)=>a+(f(z.report)||0),0)/last7.length:null;
+  const artsOf=r=>Object.values(r.items||{}).reduce((a,x)=>a+x.qty,0);
+  return {R,T,prods,opts,groups,cats,hours,arts,unsold,cmp:{
+    ca:{same:same?.report.ca,avg:avg(r=>r.ca)},count:{same:same?.report.count,avg:avg(r=>r.count)},
+    avgT:{same:same?.report.avg,avg:avg(r=>r.avg)},arts:{same:same&&artsOf(same.report),avg:avg(artsOf)}},sameDay:same};
+}
+function deltaHTML(cur,ref,lab){if(ref==null||!ref)return '';const d=Math.round((cur-ref)/ref*100);
+  return `<small class="dl ${d>=0?'up':'dn'}">${d>=0?'▲':'▼'} ${d>0?'+':''}${d} % ${lab}</small>`}
 function openTickets(){
-  const list=S.tickets.slice().reverse();const R=buildReport();
-  const sum=`<div class="kpis"><div class="kpi"><span>Total des ventes</span><b class="num">${fmt(R.ca)} DH</b></div><div class="kpi"><span>Tickets</span><b>${R.count}</b></div>
-    ${Object.entries(R.pay).map(([k,v])=>`<div class="kpi"><span>${esc(k)}</span><b class="num">${fmt(v)}</b></div>`).join('')}
-    ${R.cancelled.length?`<div class="kpi"><span>Annulés</span><b>${R.cancelled.length}</b></div>`:''}</div>`;
-  openModal(`<div class="mh"><h3>Journal des ventes — service en cours</h3><button class="mx" data-close>×</button></div>
-   <div class="mb">${me()?.role==='owner'?sum:''}${list.length?`<table class="list"><thead><tr><th>N°</th><th>Heure</th><th>Type</th><th>Serveur</th><th>Règlement</th><th class="r">Total</th><th></th></tr></thead><tbody>
+  const own=me()?.role==='owner';if(!own)JTab='list';
+  const D=own?dashData():null;const R=D?D.R:buildReport();
+  const list=S.tickets.slice().reverse();
+  const tabs=own?[['dash','Tableau de bord'],['prods','Produits'],['list','Tickets ('+list.length+')']]:[['list','Tickets']];
+  let body='';
+  if(JTab==='dash'&&D){
+    const c=D.cmp,day=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'][new Date().getDay()];
+    const kpi=(lab,val,cur,cm,unit)=>`<div class="kpi"><span>${lab}</span><b class="num">${val}${unit||''}</b>${deltaHTML(cur,cm?.same,'vs '+day+' dernier')}${deltaHTML(cur,cm?.avg,'vs moy. 7 services')}</div>`;
+    const catArr=Object.entries(D.cats).sort((a,b)=>b[1].amount-a[1].amount),maxC=Math.max(1,...catArr.map(x=>x[1].amount));
+    const grpArr=Object.entries(D.groups).sort((a,b)=>b[1].amount-a[1].amount),totG=grpArr.reduce((a,x)=>a+x[1].amount,0)||1;
+    const GCOL={'Boissons':'#2F6F8F','Salé':'#E35A45','Sucré':'#C9A227','Extras':'#6B7C84','Autre':'#999'};
+    let acc=0;const conic=grpArr.map(([g,v])=>{const a=acc,b=acc+v.amount/totG*100;acc=b;return `${GCOL[g]||'#999'} ${a}% ${b}%`}).join(',');
+    const hrs=Object.keys(D.hours).map(Number);const h0=hrs.length?Math.min(...hrs):8,h1=hrs.length?Math.max(...hrs,new Date().getHours()):new Date().getHours();
+    const maxH=Math.max(1,...Object.values(D.hours).map(x=>x.ca));const peak=Object.entries(D.hours).sort((a,b)=>b[1].ca-a[1].ca)[0];
+    body=`<div class="kpis">${kpi("Chiffre d'affaires",fmt(R.ca),R.ca,c.ca,' DH')}${kpi('Tickets',R.count,R.count,c.count)}${kpi('Panier moyen',fmt(R.avg),R.avg,c.avgT,' DH')}${kpi('Articles vendus',D.arts,D.arts,c.arts)}</div>
+     <div class="kpis"><div class="kpi"><span>Espèces</span><b class="num">${fmt(R.pay.Espèces||0)}</b></div><div class="kpi"><span>Carte</span><b class="num">${fmt(R.pay.Carte||0)}</b></div>
+      <div class="kpi"><span>Remises + offerts</span><b class="num">${fmt(R.remises+R.offert)}</b></div><div class="kpi"><span>Annulations</span><b>${R.cancelled.length}</b>${R.cancelled.length?`<small>${fmt(R.cancelled.reduce((a,x)=>a+x.total,0))} DH</small>`:''}</div></div>
+     ${!(S.zs||[]).some(z=>z.report)?'<div class="hint" style="margin:-6px 0 10px">Les comparaisons (▲▼) apparaîtront après les prochaines clôtures.</div>':''}
+     <div class="dgrid"><div><div class="sect">Ventes par catégorie</div>
+       ${catArr.map(([n,v])=>`<div class="cbar"><span class="cn">${esc(n)}</span><span class="cb"><i style="width:${v.amount/maxC*100}%;background:${v.color}"></i></span><span class="cq">${v.qty} art.</span><b class="num">${fmt(v.amount)}</b><span class="cp">${R.ca?Math.round(v.amount/R.ca*100):0} %</span></div>`).join('')||'<div class="empty">Aucune vente pour le moment</div>'}</div>
+      <div><div class="sect">Par famille</div>
+       <div class="donut" style="background:${grpArr.length?`conic-gradient(${conic})`:'var(--line2)'}"><div><b class="num">${fmt(R.ca)}</b><small>DH</small></div></div>
+       ${grpArr.map(([g,v])=>`<div class="lg"><i style="background:${GCOL[g]||'#999'}"></i>${esc(g)}<span>${v.qty} art. · <b>${Math.round(v.amount/totG*100)} %</b></span></div>`).join('')}</div></div>
+     <div class="sect">Ventes par heure${peak?` <span style="text-transform:none;letter-spacing:0;color:var(--muted);font-weight:600">— heure de pointe : ${peak[0]}h (${fmt(peak[1].ca)} DH)</span>`:''}</div>
+     <div class="hbars">${Array.from({length:Math.max(1,h1-h0+1)},(_,i)=>h0+i).map(h=>{const x=D.hours[h]||{ca:0,n:0};return `<div class="hb" title="${h}h : ${fmt(x.ca)} DH · ${x.n} ticket(s)"><em>${x.ca?Math.round(x.ca):''}</em><i style="height:${x.ca/maxH*100}%"></i><span>${h}h</span></div>`}).join('')}</div>`;
+  }
+  if(JTab==='prods'&&D){
+    const top=Object.entries(D.prods).sort((a,b)=>b[1].qty-a[1].qty||b[1].amount-a[1].amount);const maxQ=Math.max(1,...top.map(x=>x[1].qty));
+    const op=Object.entries(D.opts).sort((a,b)=>b[1]-a[1]);
+    body=`<div class="dgrid"><div><div class="sect">Top produits</div>
+      ${top.slice(0,10).map(([n,v],i)=>`<div class="cbar"><span class="cn"><b>${i+1}.</b> ${esc(n)}</span><span class="cb"><i style="width:${v.qty/maxQ*100}%;background:var(--teal)"></i></span><span class="cq">× ${v.qty}</span><b class="num">${fmt(v.amount)}</b></div>`).join('')||'<div class="empty">Aucune vente</div>'}
+      ${top.length>10?`<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--teal);font-weight:600">Voir les ${top.length-10} autres</summary>${top.slice(10).map(([n,v])=>`<div class="cbar"><span class="cn">${esc(n)}</span><span class="cb"></span><span class="cq">× ${v.qty}</span><b class="num">${fmt(v.amount)}</b></div>`).join('')}</details>`:''}
+     </div><div><div class="sect">Choix les plus demandés</div>
+      ${op.slice(0,10).map(([o,n])=>`<div class="lg"><i style="background:var(--amber)"></i>${esc(o)}<span><b>× ${n}</b></span></div>`).join('')||'<div class="hint">Aucun choix (arôme, base…) pour le moment</div>'}
+      <div class="sect">Pas encore vendus aujourd'hui (${D.unsold.length})</div>
+      <div class="chips">${D.unsold.slice(0,40).map(p=>`<span>${esc(p.name)}</span>`).join('')}${D.unsold.length>40?`<span>+${D.unsold.length-40}</span>`:''}</div></div></div>`;
+  }
+  if(JTab==='list'){
+    body=(own?'':'')+(list.length?`<table class="list"><thead><tr><th>N°</th><th>Heure</th><th>Type</th><th>Serveur</th><th>Règlement</th><th class="r">Total</th><th></th></tr></thead><tbody>
    ${list.map(t=>`<tr class="${t.status==='cancelled'?'cx':''}"><td><b>${t.no}</b></td><td>${hm(t.date)}</td><td>${t.type==='table'?'Table '+esc(t.table):t.type==='emporter'?'Emporter':'Direct'}</td>
      <td>${esc(t.serveur)}</td><td>${t.payments.map(p=>p.mode).join(' + ')}</td><td class="r num"><b>${fmt(t.total)}</b></td><td class="r"><button class="btn s" data-view="${t.no}">Voir</button></td></tr>`).join('')}
-   </tbody></table>`:'<div class="empty">Aucun ticket pour ce service</div>'}</div>
-   ${me()?.role==='owner'?'<div class="mf"><button class="btn p" id="jPr">Imprimer le journal</button></div>':''}`,'wide',m=>{m.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>viewTicket(+b.dataset.view));const j=m.querySelector('#jPr');if(j)j.onclick=()=>printJournal(R)});
+   </tbody></table>`:'<div class="empty">Aucun ticket pour ce service</div>');
+  }
+  openModal(`<div class="mh"><h3>Journal des ventes <small style="color:var(--muted);font-weight:400;font-size:13px">${S.session?'service ouvert le '+dt(S.session.openedAt):''}</small></h3><button class="mx" data-close>×</button></div>
+   <div class="mb">${tabs.length>1?`<div class="stabs">${tabs.map(([k,l])=>`<button data-jt="${k}" class="${k===JTab?'on':''}">${l}</button>`).join('')}</div>`:''}${body}</div>
+   ${own?'<div class="mf"><button class="btn" id="jRef">↻ Actualiser</button><button class="btn p" id="jPr">Imprimer le récap</button></div>':''}`,'wide',m=>{
+    m.querySelectorAll('[data-jt]').forEach(b=>b.onclick=()=>{JTab=b.dataset.jt;openTickets()});
+    m.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>viewTicket(+b.dataset.view));
+    const j=m.querySelector('#jPr');if(j)j.onclick=()=>printJournal(R,D);const rf=m.querySelector('#jRef');if(rf)rf.onclick=openTickets});
 }
-function printJournal(R){
+function printJournal(R,D){
   let h=printHeader()+`<div class="c big">JOURNAL DES VENTES</div><div class="c">${dt(S.session?.openedAt||new Date())} → ${dt(new Date())}</div><hr>`;
   h+=S.tickets.map(t=>`<div class="row"><span>${hm(t.date)} ${t.payments.map(p=>p.mode).join('+')}${t.status==='cancelled'?' ANNULÉ':''}</span><span>${t.status==='cancelled'?'('+fmt(t.total)+')':fmt(t.total)}</span></div>`).join('')||'<div class="c">Aucune vente</div>';
   h+=`<hr><div class="tot"><span>TOTAL VENTES</span></div><div class="tot" style="justify-content:flex-end"><span>${fmt(R.ca)} DH</span></div><div class="row"><span>Tickets</span><span>${R.count}</span></div>`;
   h+=Object.entries(R.pay).map(([k,v])=>`<div class="row"><span>${esc(k)}</span><span>${fmt(v)} DH</span></div>`).join('');
   if(R.remises||R.offert)h+=`<div class="row"><span>Remises / offerts</span><span>${fmt(R.remises+R.offert)}</span></div>`;
+  if(D){h+='<hr><div class="c b">PAR CATÉGORIE</div>'+Object.entries(D.cats).sort((a,b)=>b[1].amount-a[1].amount).map(([n,v])=>`<div class="row"><span>${v.qty} ${esc(n)}</span><span>${fmt(v.amount)}</span></div>`).join('');
+    h+='<hr><div class="c b">TOP 5 PRODUITS</div>'+Object.entries(D.prods).sort((a,b)=>b[1].qty-a[1].qty).slice(0,5).map(([n,v])=>`<div class="row"><span>${v.qty} ${esc(n)}</span><span>${fmt(v.amount)}</span></div>`).join('')}
   doPrint(h);
 }
 function viewTicket(no){
