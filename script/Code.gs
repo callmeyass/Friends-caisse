@@ -93,6 +93,9 @@ function doPost(e) {
     var token = String(ss.getSheetByName('Parametres').getRange('B1').getValue());
     if (!token || body.token !== token) return json_({ ok: false, error: 'Jeton invalide' });
 
+    if (body.snapshot) return json_(saveSnapshot_(ss, body.snapshot));
+    if (body.action === 'restore') return json_(readSnapshot_(ss));
+
     var done = [];
     var journal = ss.getSheetByName('Journal');
     (body.events || []).forEach(function (ev) {
@@ -212,8 +215,14 @@ var HANDLERS = {
   },
 
   closure: function (ss, d) {
-    append_(ss.getSheetByName('Clotures'), [[d.id, d.no, dtF_(d.opened), dtF_(d), dayF_(d.opened), d.openedBy, d.closedBy, d.ca, d.tickets, d.panier,
+    var cl = ss.getSheetByName('Clotures');
+    if (d.session) {
+      var props = PropertiesService.getScriptProperties(), key = 'z_' + d.session;
+      if (props.getProperty(key)) return; // ce service est déjà clôturé (autre poste ou renvoi) : pas de doublon
+    }
+    append_(cl, [[d.id, d.no, dtF_(d.opened), dtF_(d), dayF_(d.opened), d.openedBy, d.closedBy, d.ca, d.tickets, d.panier,
       d.especes, d.carte, d.remises, d.offert, d.annulations, d.annulMontant, d.dep, d.depCaisse, d.fond, d.attendu, d.compte, d.ecart, d.fondLaisse, d.retrait, d.note || '', d.couverts || '']]);
+    if (d.session) PropertiesService.getScriptProperties().setProperty('z_' + d.session, String(d.id));
     sendClosureMail_(ss, d);
   },
 
@@ -246,6 +255,73 @@ function savePhoto_(ss, dataUrl, name) {
   } catch (e) { return 'Erreur photo : ' + e.message; }
 }
 
+
+
+/* ------------------------------------------------------------------ */
+/*  SAUVEGARDE COMPLÈTE DE LA CAISSE (dernier état + copie par jour)   */
+/* ------------------------------------------------------------------ */
+var SNAP_CHUNK = 45000;
+function snapSheetRead_(sh) {
+  if (!sh || sh.getLastRow() < 2) return null;
+  var meta = sh.getRange(1, 1, 1, 8).getValues()[0], n = +meta[3] || (sh.getLastRow() - 1);
+  var data = sh.getRange(2, 1, n, 1).getValues().map(function (r) { var s = String(r[0]); return s.charAt(0) === '~' ? s.slice(1) : s; }).join('');
+  return { at: String(meta[0]), version: String(meta[1]), len: +meta[2], n: n, seq: +meta[4] || 0, device: String(meta[5] || ''), data: data };
+}
+function saveSnapshot_(ss, snap) {
+  var data = String(snap.state || '');
+  if (data.length < 1000) return { ok: false, error: 'Sauvegarde vide refusée' };
+  var cur = snapSheetRead_(ss.getSheetByName('Sauvegarde'));
+  var seq = +snap.seq || 0;
+  if (cur && !snap.force) {
+    if (seq < cur.seq) return { ok: false, conflict: true, error: 'Sauvegarde plus ancienne que celle du Sheet (refusée)' };
+    if (cur.device && snap.device && cur.device !== snap.device && cur.at > String(snap.baseAt || '')) return { ok: false, conflict: true, error: 'Une autre caisse a sauvegardé entre-temps (refusée)' };
+  }
+  // écriture dans une feuille temporaire, vérification, puis remplacement (jamais de sauvegarde à moitié écrite)
+  var tmp = ss.getSheetByName('Sauvegarde_tmp'); if (tmp) ss.deleteSheet(tmp);
+  tmp = ss.insertSheet('Sauvegarde_tmp'); tmp.hideSheet();
+  var chunks = [];
+  for (var i = 0; i < data.length; i += SNAP_CHUNK) chunks.push(['~' + data.slice(i, i + SNAP_CHUNK)]);
+  if (tmp.getMaxRows() < chunks.length + 1) tmp.insertRowsAfter(tmp.getMaxRows(), chunks.length + 1 - tmp.getMaxRows());
+  tmp.getRange(1, 1, 1, 6).setValues([[String(snap.at || new Date().toISOString()), String(snap.version || ''), data.length, chunks.length, seq, String(snap.device || '')]]);
+  tmp.getRange(2, 1, chunks.length, 1).setNumberFormat('@').setValues(chunks);
+  SpreadsheetApp.flush();
+  var chk = snapSheetRead_(tmp);
+  if (!chk || chk.data !== data) { ss.deleteSheet(tmp); return { ok: false, error: 'Vérification de la sauvegarde échouée' }; }
+  var old = ss.getSheetByName('Sauvegarde'); if (old) ss.deleteSheet(old);
+  tmp.setName('Sauvegarde');
+  // copie du jour dans Google Drive : mise à jour au plus toutes les 30 min (60 jours gardés)
+  try {
+    var props = PropertiesService.getScriptProperties(), day = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+    var last = +props.getProperty('snapDriveAt') || 0, fid = props.getProperty('snapDriveFile'), fday = props.getProperty('snapDay');
+    if (fday !== day || Date.now() - last > 30 * 60e3) {
+      var file = null;
+      if (fday === day && fid) { try { file = DriveApp.getFileById(fid); file.setContent(data); } catch (e) { file = null; } }
+      if (!file) {
+        var folder = backupFolder_(ss);
+        file = folder.createFile(Utilities.newBlob(data, 'application/json', 'caisse-friends-' + day + '.json'));
+        var files = [], it = folder.getFiles();
+        while (it.hasNext()) files.push(it.next());
+        files.sort(function (a, b) { return b.getDateCreated() - a.getDateCreated(); });
+        files.slice(60).forEach(function (f) { f.setTrashed(true); });
+      }
+      props.setProperty('snapDriveFile', file.getId()); props.setProperty('snapDay', day); props.setProperty('snapDriveAt', String(Date.now()));
+    }
+  } catch (e) {}
+  return { ok: true, at: snap.at };
+}
+function readSnapshot_(ss) {
+  var cur = snapSheetRead_(ss.getSheetByName('Sauvegarde'));
+  if (!cur) return { ok: true, state: null };
+  if (cur.len && cur.data.length !== cur.len) return { ok: false, error: 'Sauvegarde incomplète dans le Sheet' };
+  return { ok: true, at: cur.at, version: cur.version, seq: cur.seq, state: cur.data };
+}
+function backupFolder_(ss) {
+  var p = ss.getSheetByName('Parametres'), fid = p.getRange('B6').getValue(), root;
+  try { root = fid ? DriveApp.getFolderById(fid) : null; } catch (e) { root = null; }
+  if (!root) { root = DriveApp.createFolder('Friends – reçus et factures'); p.getRange('B6').setValue(root.getId()); }
+  var it = root.getFoldersByName('Sauvegardes caisse');
+  return it.hasNext() ? it.next() : root.createFolder('Sauvegardes caisse');
+}
 
 /* ------------------------------------------------------------------ */
 /*  SCANNER DE FACTURES (page téléphone + IA Claude)                   */

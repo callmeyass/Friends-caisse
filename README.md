@@ -1,5 +1,7 @@
 # Friends Caisse
 
+**Version en ligne (Vercel)** : `index.html` à la racine est la caisse (application installable, fonctionne hors ligne grâce à `sw.js`). Chaque envoi sur GitHub la met à jour automatiquement.
+
 Caisse de Friends Coffee Shop & Bakery (Meknès).
 
 - `lanceur/caisse.html` : à installer **une seule fois** sur le PC de la caisse (Bureau, nom `caisse.html`). À chaque ouverture, il télécharge la dernière version et la garde en mémoire pour fonctionner sans internet.
