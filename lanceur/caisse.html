@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Friends Caisse</title>
+<style>body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#1F3541;color:#F5F0E1;font:600 18px Arial,sans-serif;text-align:center}small{display:block;opacity:.7;font-weight:400;font-size:14px;margin-top:8px}</style>
+</head><body><div id="m">Chargement de la caisse…<small>Friends Coffee Shop &amp; Bakery</small></div>
+<script>
+/* Lanceur Friends Caisse : télécharge la dernière version depuis GitHub, la garde en mémoire, et fonctionne sans internet. */
+(function () {
+  var BASE = 'https://raw.githubusercontent.com/callmeyass/Friends-caisse/main/';
+  var KEY = 'friendsPOS_app';
+  window.__friendsLauncher = true;
+  function msg(t) { document.getElementById('m').innerHTML = t; }
+  function run(html) { document.open(); document.write(html); document.close(); }
+  function get(url, ms, asText) {
+    return new Promise(function (ok, ko) {
+      var c = new AbortController(), t = setTimeout(function () { c.abort(); }, ms);
+      fetch(url + (url.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now(), { cache: 'no-store', signal: c.signal })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return asText ? r.text() : r.json(); })
+        .then(function (x) { clearTimeout(t); ok(x); }, function (e) { clearTimeout(t); ko(e); });
+    });
+  }
+  var cur = null;
+  try { cur = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+  get(BASE + 'app/version.json', 5000).then(function (v) {
+    if (cur && cur.version === String(v.version)) return run(cur.html);
+    msg('Mise à jour de la caisse (version ' + v.version + ')…<small>Ne fermez pas la fenêtre</small>');
+    return get(BASE + v.file, 30000, true).then(function (h) {
+      if (h.indexOf('friendsPOS_v2') < 0 || h.length < 50000) throw new Error('fichier invalide');
+      var n = { version: String(v.version), html: h, at: new Date().toISOString() };
+      try { localStorage.setItem(KEY, JSON.stringify(n)); } catch (e) {}
+      run(h);
+    });
+  }).catch(function () {
+    if (cur && cur.html) return run(cur.html);
+    msg('Pas de connexion internet.<small>Branchez internet une première fois pour télécharger la caisse, puis relancez.</small>');
+  });
+})();
+</script>
+</body></html>
