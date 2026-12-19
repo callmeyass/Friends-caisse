@@ -519,8 +519,26 @@ function sendClosureMail_(ss, d) {
     sub('Tickets (' + J.length + ')') + tbl(J.map(function (x) { return row((x.annule ? '<s>' : '') + x.hm + ' · ' + esc(x.modes) + ' <span style="color:#888">— ' + esc(x.items) + '</span>' + (x.annule ? '</s> <b style="color:#E35A45">annulé</b>' : ''), x.annule ? '(' + f(x.total) + ')' : f(x.total)); }).join('') +
       (J.length ? row('TOTAL VENTES', f(d.ca) + ' DH', true) : '')) +
     sub('Par mode de paiement') + tbl(row('Espèces', f(d.especes)) + row('Carte', f(d.carte))) +
-    sub('Par catégorie') + tbl((d.cats || []).sort(function (a, b) { return b.amount - a.amount; }).map(function (x) { return row(esc(x.name) + ' (' + x.qty + ')', f(x.amount)); }).join('')) +
-    sub('Top 10 produits') + tbl((d.top || []).map(function (x) { return row(x.qty + ' × ' + esc(x.name), f(x.amount)); }).join('')) +
+    (function () {
+      var D = d.dash;
+      var bar = function (pct, col) { return '<div style="background:#EFE7D6;height:9px;border-radius:5px;width:100%"><div style="width:' + Math.max(1, Math.round(pct)) + '%;height:9px;border-radius:5px;background:' + (col || '#2E8B8B') + '"></div></div>'; };
+      var brow = function (label, pct, col, right, sub2) { return '<tr><td style="padding:6px 8px;border-bottom:1px solid #eee;width:38%">' + label + '</td><td style="padding:6px 8px;border-bottom:1px solid #eee;width:32%">' + bar(pct, col) + '</td><td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right;color:#6B7C84;white-space:nowrap">' + (sub2 || '') + '</td><td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right;font-weight:bold;white-space:nowrap">' + right + '</td></tr>'; };
+      var T = function (rows) { return '<table style="border-collapse:collapse;width:100%;font-size:14px">' + rows + '</table>'; };
+      if (!D) return sub('Par catégorie') + tbl((d.cats || []).sort(function (a, b) { return b.amount - a.amount; }).map(function (x) { return row(esc(x.name) + ' (' + x.qty + ')', f(x.amount)); }).join(''));
+      var ca = +d.ca || 1, out = '';
+      var cats = (D.cats || []).sort(function (a, b) { return b.amount - a.amount; }), mx = cats.length ? cats[0].amount || 1 : 1;
+      out += sub('Par catégorie') + T(cats.map(function (x) { return brow(esc(x.name), x.amount / mx * 100, x.color, f(x.amount), x.qty + ' art. · ' + Math.round(x.amount / ca * 100) + ' %'); }).join('') || '<tr><td style="color:#888;padding:6px">Aucune</td></tr>');
+      var GC = { 'Boissons': '#2F6F8F', 'Salé': '#E35A45', 'Sucré': '#C9A227', 'Extras': '#6B7C84' };
+      var gr = (D.groups || []).sort(function (a, b) { return b.amount - a.amount; }), gt = gr.reduce(function (a, x) { return a + x.amount; }, 0) || 1;
+      out += sub('Par famille') + T(gr.map(function (x) { return brow(esc(x.name), x.amount / gt * 100, GC[x.name] || '#999', Math.round(x.amount / gt * 100) + ' %', x.qty + ' art. · ' + f(x.amount) + ' DH'); }).join(''));
+      var hs = D.hours || [], mh = Math.max.apply(null, hs.map(function (x) { return x.ca; }).concat([1])), pk = hs.slice().sort(function (a, b) { return b.ca - a.ca; })[0];
+      out += sub('Ventes par heure' + (pk ? ' — heure de pointe : ' + pk.h + 'h' : '')) + T(hs.map(function (x) { return brow(x.h + 'h – ' + (x.h + 1) + 'h', x.ca / mh * 100, '#E35A45', f(x.ca), x.n + ' ticket(s)'); }).join(''));
+      var pr = D.prods || [], mq = pr.length ? pr[0].qty || 1 : 1;
+      out += sub('Top 10 produits') + T(pr.map(function (x, i) { return brow((i + 1) + '. ' + esc(x.name), x.qty / mq * 100, '#2E8B8B', f(x.amount), '× ' + x.qty); }).join(''));
+      if ((D.opts || []).length) out += sub('Choix les plus demandés') + tbl(D.opts.map(function (x) { return row(esc(x.name), '× ' + x.qty); }).join(''));
+      if ((D.unsold || []).length) out += sub('Pas vendus aujourd\'hui (' + D.unsold.length + ')') + '<div style="font-size:13px;color:#6B7C84;line-height:1.6">' + D.unsold.map(esc).join(' · ') + '</div>';
+      return out;
+    })() +
     sub('Remises (' + f(d.remises) + ' DH) et offerts (' + f(d.offert) + ' DH)') + tbl(
       (d.remList || []).map(function (x) { return row('Remise ticket ' + x.no + ' — ' + esc(x.motif) + ' <span style="color:#888">(' + esc(x.by) + ')</span>', f(x.amount)); }).join('') +
       (d.offList || []).map(function (x) { return row('Offert ticket ' + x.no + ' — ' + esc(x.motif), f(x.amount)); }).join('')) +
@@ -569,6 +587,13 @@ function kpiBlock_(ss, d, f) {
   var html = h3('Ce service') +
     rowK([card('Chiffre d\'affaires', f(d.ca) + ' DH', d.tickets + ' tickets'), card('Panier moyen', f(d.panier) + ' DH'),
       card('Dépenses', f(d.dep) + ' DH', 'dont caisse ' + f(d.depCaisse)), card('Résultat', f(res) + ' DH', 'CA − dépenses', res < 0 ? '#C0392B' : '#1E7B4F')]) +
+    (function () {
+      var cm = d.dash && d.dash.cmp; if (!cm || (!cm.same && !cm.avg7)) return '';
+      var dl = function (cur, ref) { if (!ref) return '—'; var x = Math.round((cur - ref) / ref * 100); return '<b style="color:' + (x >= 0 ? '#1E7B4F' : '#C0392B') + '">' + (x >= 0 ? '▲ +' : '▼ ') + x + ' %</b>'; };
+      var line = function (lab, cur, a, b) { return '<tr><td style="padding:5px 8px;border-bottom:1px solid #eee">' + lab + '</td><td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:right">' + dl(cur, a) + '</td><td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:right">' + dl(cur, b) + '</td></tr>'; };
+      return '<table style="width:100%;border-collapse:collapse;font-size:13px;margin:6px 0 4px"><tr style="color:#6B7C84"><td style="padding:5px 8px">Comparaison</td><td style="padding:5px 8px;text-align:right">vs ' + cm.day + ' dernier</td><td style="padding:5px 8px;text-align:right">vs moyenne 7 services</td></tr>' +
+        line('Chiffre d\'affaires', +d.ca, cm.same && cm.same.ca, cm.avg7 && cm.avg7.ca) + line('Tickets', +d.tickets, cm.same && cm.same.count, cm.avg7 && cm.avg7.count) + line('Panier moyen', +d.panier, cm.same && cm.same.avg, cm.avg7 && cm.avg7.avg) + '</table>';
+    })() +
     rowK([card('Espèces', f(d.especes) + ' DH'), card('Carte', f(d.carte) + ' DH'),
       card('Remises + offerts', f((+d.remises || 0) + (+d.offert || 0)) + ' DH'), card('Annulations', String(d.annulations || 0), f(d.annulMontant) + ' DH')]);
   try {

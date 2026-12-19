@@ -440,7 +440,7 @@ function migrate(){
 }
 migrate();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='15';
+const APP_VERSION='16';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -1116,6 +1116,7 @@ function openZ(){
   });
 }
 function doZ(R,c,print,silent){
+  let DD=null;try{DD=dashData()}catch(e){}
   S.seq.z++;const now=new Date().toISOString();
   const top=Object.entries(R.items).sort((a,b)=>b[1].amount-a[1].amount).slice(0,10).map(([k,v])=>({name:k,qty:v.qty,amount:r2(v.amount)}));
   const z={no:S.seq.z,id:uid(),session:S.session.id,openedAt:S.session.openedAt,openedBy:S.session.openedBy,date:now,report:R,...c,retrait:r2(c.compte-c.fondLaisse)};
@@ -1125,7 +1126,16 @@ function doZ(R,c,print,silent){
     annulMontant:r2(R.cancelled.reduce((a,x)=>a+x.total,0)),dep:R.dep,depCaisse:R.depCaisse,fond:R.fond,attendu:R.attendu,compte:c.compte,ecart:c.ecart,
     fondLaisse:c.fondLaisse,retrait:z.retrait,note:c.note,seuil:S.settings.seuilEcart,top,cats:Object.entries(R.cats).map(([k,v])=>({name:k,qty:v.qty,amount:r2(v.amount)})),
     remList:R.remList,offList:R.offList,cancelled:R.cancelled,depList:R.depList,serveurs:R.serveurs,shop:S.settings.shop,
-    auto:!!c.auto,pending:waiting().map(o=>({label:o.label||'Commande',total:totalOf(o)})),
+    auto:!!c.auto,dash:DD?{arts:DD.arts,
+      cats:Object.entries(DD.cats).map(([n,v])=>({name:n,qty:v.qty,amount:r2(v.amount),color:v.color})),
+      groups:Object.entries(DD.groups).map(([n,v])=>({name:n,qty:v.qty,amount:r2(v.amount)})),
+      hours:Object.entries(DD.hours).map(([h,v])=>({h:+h,ca:r2(v.ca),n:v.n})).sort((a,b)=>a.h-b.h),
+      prods:Object.entries(DD.prods).sort((a,b)=>b[1].qty-a[1].qty||b[1].amount-a[1].amount).slice(0,10).map(([n,v])=>({name:n,qty:v.qty,amount:r2(v.amount)})),
+      opts:Object.entries(DD.opts).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([n,q])=>({name:n,qty:q})),
+      unsold:DD.unsold.map(p=>p.name),
+      cmp:{day:['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'][new Date().getDay()],
+        same:DD.sameDay?{ca:DD.sameDay.report.ca,count:DD.sameDay.report.count,avg:DD.sameDay.report.avg}:null,
+        avg7:DD.cmp.ca.avg!=null?{ca:r2(DD.cmp.ca.avg),count:r2(DD.cmp.count.avg),avg:r2(DD.cmp.avgT.avg)}:null}}:null,pending:waiting().map(o=>({label:o.label||'Commande',total:totalOf(o)})),
     journal:S.tickets.filter(t=>t.session===S.session.id).map(t=>({no:t.no,hm:hm(t.date),total:t.total,modes:t.payments.map(p=>p.mode).join('+'),annule:t.status==='cancelled',items:t.lines.map(l=>l.qty+' '+l.name).join(', ')})),
     depJournal:S.expenses.filter(e=>e.session===S.session.id).map(e=>({hm:hm(e.date),cat:e.cat,label:e.label,sup:e.sup||'',payer:e.payer,by:e.by,amount:e.amount,annule:!!e.cancelled}))});
   if(print)reportPrint(R,'CLÔTURE Z n°'+z.no,c);
