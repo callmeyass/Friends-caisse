@@ -441,7 +441,7 @@ function migrate(){
 migrate();
 var tabBlocked=false;
 function save(){if(tabBlocked)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='21';
+const APP_VERSION='22';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -1671,7 +1671,7 @@ function cloudBackup(force){
   return postJSON(u,{token:S.settings.sync.token,
       snapshot:{at,version:APP_VERSION,shop:S.settings.shop,device:S.deviceId,baseAt:S.cloudAt||'',seq:snapSeq(st),state:JSON.stringify(st)}},60000)
    .then(j=>{cloudBusy=false;
-     if(!j.ok){if(!j.conflict)cloudDirty=true;cloudErr=j.conflict?'⚠ '+j.error+' — cette caisse n\'est plus la caisse principale':/inconnu|snapshot/i.test(j.error||'')?'mettez à jour le script Google':(j.error||'erreur');return false}
+     if(!j.ok){if(j.conflict)showConflict();if(!j.conflict)cloudDirty=true;cloudErr=j.conflict?'⚠ '+j.error+' — cette caisse n\'est plus la caisse principale':/inconnu|snapshot/i.test(j.error||'')?'mettez à jour le script Google':(j.error||'erreur');return false}
      cloudErr='';S.cloudAt=at;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}return true})
    .catch(e=>{cloudBusy=false;cloudDirty=true;cloudErr=e.message||'pas de connexion';return false});
 }
@@ -1683,6 +1683,13 @@ function postJSON(url,body,ms){
   return fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),signal:c.signal})
    .then(r=>r.text()).then(tx=>{clearTimeout(t);try{return JSON.parse(tx)}catch(e){throw new Error('réponse inattendue du serveur — vérifiez l\'URL du script (elle doit finir par /exec)')}},
      e=>{clearTimeout(t);throw new Error(e.name==='AbortError'?'le serveur Google ne répond pas (délai dépassé)':'pas de connexion internet')});
+}
+function showConflict(){
+  if(document.getElementById('conflictBar'))return;
+  const d=document.createElement('div');d.id='conflictBar';
+  d.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:9000;background:#C0392B;color:#fff;padding:12px 18px;font:700 15px Arial,sans-serif;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap';
+  d.innerHTML='⚠ Une autre fenêtre ou un autre appareil enregistre aussi des ventes. Une seule caisse doit être utilisée : fermez les autres fenêtres de caisse.<button style="border:0;border-radius:8px;padding:6px 12px;font-weight:800;cursor:pointer" onclick="this.parentNode.remove()">OK</button>';
+  document.body.appendChild(d);
 }
 function fetchSnapshot(url,token){return postJSON(url,{token,action:'restore'}).then(j=>{if(!j.ok)throw new Error(j.error||'erreur');return j})}
 function cloudRestore(url,token){
@@ -1762,8 +1769,12 @@ var salesSyncAt=0;
 function syncSalesFromSheet(silent){
   const u=S.settings.sync.url;if(!u||!S.session||tabBlocked)return Promise.resolve(0);
   const sid=S.session.id;
-  return postJSON(u,{token:S.settings.sync.token,action:'sales',session:sid},20000).then(j=>{
-    if(!j.ok||!Array.isArray(j.sales)||!S.session||S.session.id!==sid)return 0;
+  const days=[...new Set([ymd(new Date()),ymd(S.session.openedAt)])];
+  return Promise.all(days.map(day=>postJSON(u,{token:S.settings.sync.token,action:'sales',session:sid,day},20000))).then(R=>{
+    const j={ok:R.every(x=>x.ok),sales:[]};const seen=new Set();R.forEach(x=>(x.sales||[]).forEach(v=>{if(!seen.has(v.id)){seen.add(v.id);j.sales.push(v)}}));
+    if(!R.every(x=>x.ok))j.error=(R.find(x=>!x.ok)||{}).error;
+    if(!j.ok){if(!silent)toast('Vérification Google impossible : '+(/inconnu|action/i.test(j.error||'')?'mettez à jour le script Google':(j.error||'erreur')));return 0}
+    if(!Array.isArray(j.sales)||!S.session||S.session.id!==sid)return 0;
     salesSyncAt=Date.now();let added=0,changed=0;
     const have=new Map(S.tickets.map(t=>[t.id,t]));
     for(const x of j.sales){
@@ -1773,7 +1784,7 @@ function syncSalesFromSheet(silent){
       if(!pays.length)pays.push({mode:'Espèces',amount:x.total});
       S.tickets.push({no:x.no,id:x.id,date:x.date,type:'direct',serveur:x.serveur,caissier:x.caissier,
         lines:x.lines.map(l=>({pid:l.code,name:l.name,opt:l.opt,cat:(S.cats.find(c=>c.name===l.cat)||{}).id||l.cat,qty:l.qty,price:l.price,offert:l.offert?{motif:'(Google Sheet)'}:null})),
-        subtotal:x.subtotal,disc:x.remise,total:x.total,payments:pays,status:x.status,session:sid,recovered:true,
+        subtotal:x.subtotal,disc:x.remise,total:x.total,payments:pays,status:x.status,session:sid,recovered:true,otherSession:x.session&&x.session!==sid?x.session:undefined,
         cancel:x.status==='cancelled'?{motif:x.motif||'',by:'',date:x.date}:undefined});
       added++;
     }

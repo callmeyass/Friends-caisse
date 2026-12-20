@@ -95,7 +95,7 @@ function doPost(e) {
 
     if (body.snapshot) return json_(saveSnapshot_(ss, body.snapshot));
     if (body.action === 'restore') return json_(readSnapshot_(ss));
-    if (body.action === 'sales') return json_(salesOfSession_(ss, String(body.session || '')));
+    if (body.action === 'sales') return json_(salesOfSession_(ss, String(body.session || ''), String(body.day || '')));
 
     var done = [];
     var journal = ss.getSheetByName('Journal');
@@ -260,14 +260,15 @@ function savePhoto_(ss, dataUrl, name) {
 
 
 /* Ventes d'un service relues depuis le Sheet (pour compléter le journal de la caisse) */
-function salesOfSession_(ss, session) {
-  if (!session) return { ok: false, error: 'service manquant' };
+function salesOfSession_(ss, session, day) {
+  if (!session && !day) return { ok: false, error: 'service manquant' };
   var v = ss.getSheetByName('Ventes'), l = ss.getSheetByName('Lignes'), out = [], ids = {};
   if (v && v.getLastRow() > 1) v.getRange(2, 1, v.getLastRow() - 1, 23).getValues().forEach(function (r) {
-    if (String(r[21]) !== session) return;
+    var d = r[3] instanceof Date ? Utilities.formatDate(r[3], TZ, 'yyyy-MM-dd') : String(r[3]).slice(0, 10);
+    if (!(session && String(r[21]) === session) && !(day && d === day)) return;
     var t = { id: String(r[0]), no: +r[1] || 0, date: r[2] instanceof Date ? r[2].toISOString() : String(r[2]), serveur: String(r[7] || ''), caissier: String(r[8] || ''),
       subtotal: +r[9] || 0, remise: +r[10] || 0, total: +r[13] || 0, especes: +r[14] || 0, carte: +r[15] || 0, offert: +r[16] || 0,
-      status: String(r[18]) === 'Annulé' ? 'cancelled' : 'paid', motif: String(r[19] || ''), lines: [] };
+      status: String(r[18]) === 'Annulé' ? 'cancelled' : 'paid', motif: String(r[19] || ''), session: String(r[21] || ''), day: d, lines: [] };
     ids[t.id] = t; out.push(t);
   });
   if (out.length && l && l.getLastRow() > 1) l.getRange(2, 1, l.getLastRow() - 1, 13).getValues().forEach(function (r) {
