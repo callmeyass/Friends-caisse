@@ -440,7 +440,7 @@ function migrate(){
 }
 migrate();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='18';
+const APP_VERSION='19';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -904,8 +904,8 @@ function openTickets(){
       <div class="chips">${unsold.slice(0,40).map(p=>`<span>${esc(p.name)}</span>`).join('')}${unsold.length>40?`<span>+${unsold.length-40}</span>`:''}</div></div></div>`;
   }
   if(JTab==='list'){
-    body=(list.length?`<table class="list"><thead><tr><th>N°</th><th>Heure</th><th>Type</th><th>Serveur</th><th>Règlement</th><th class="r">Total</th><th></th></tr></thead><tbody>
-   ${list.map(t=>`<tr class="${t.status==='cancelled'?'cx':''}"><td><b>${t.no}</b></td><td>${hm(t.date)}</td><td>${t.type==='table'?'Table '+esc(t.table):t.type==='emporter'?'Emporter':'Direct'}</td>
+    body=(list.length?`<table class="list"><thead><tr><th>N°</th><th>Heure</th><th>Produits</th><th>Serveur</th><th>Règlement</th><th class="r">Total</th><th></th></tr></thead><tbody>
+   ${list.map(t=>`<tr class="${t.status==='cancelled'?'cx':''}"><td><b>${t.no}</b></td><td>${hm(t.date)}</td><td style="max-width:420px;line-height:1.35">${t.lines.map(l=>`<b>${l.qty}</b> ${esc(l.name)}${l.opt?` <small style="color:var(--muted)">(${esc(l.opt)})</small>`:''}${l.offert?' <small style="color:var(--coral2)">offert</small>':''}`).join(' · ')}</td>
      <td>${esc(t.serveur)}</td><td>${t.payments.map(p=>p.mode).join(' + ')}</td><td class="r num"><b>${fmt(t.total)}</b></td><td class="r"><button class="btn s" data-view="${t.no}">Voir</button></td></tr>`).join('')}
    </tbody></table>`:'<div class="empty">Aucun ticket pour ce service</div>')+(own?'<div class="hint" style="margin-top:8px">Le détail des tickets des jours passés est dans le Google Sheet (onglet Ventes).</div>':'');
   }
@@ -929,7 +929,7 @@ function printJournal(R,D){
     h+='<hr><div class="c b">TOP 5 PRODUITS</div>'+Object.entries(A.prods).sort((a,b)=>b[1].qty-a[1].qty).slice(0,5).map(([n,v])=>`<div class="row"><span>${v.qty} ${esc(n)}</span><span>${fmt(v.amount)}</span></div>`).join('');
     return doPrint(h)}
   let h=printHeader()+`<div class="c big">JOURNAL DES VENTES</div><div class="c">${dt(S.session?.openedAt||new Date())} → ${dt(new Date())}</div><hr>`;
-  h+=S.tickets.map(t=>`<div class="row"><span>${hm(t.date)} ${t.payments.map(p=>p.mode).join('+')}${t.status==='cancelled'?' ANNULÉ':''}</span><span>${t.status==='cancelled'?'('+fmt(t.total)+')':fmt(t.total)}</span></div>`).join('')||'<div class="c">Aucune vente</div>';
+  h+=S.tickets.map(t=>`<div class="row"><span>${hm(t.date)} ${t.payments.map(p=>p.mode).join('+')}${t.status==='cancelled'?' ANNULÉ':''}</span><span>${t.status==='cancelled'?'('+fmt(t.total)+')':fmt(t.total)}</span></div><div style="font-weight:400;font-size:.9em;padding-left:6px;margin-bottom:3px">${t.lines.map(l=>l.qty+' '+esc(l.name)).join(', ')}</div>`).join('')||'<div class="c">Aucune vente</div>';
   h+=`<hr><div class="tot"><span>TOTAL VENTES</span></div><div class="tot" style="justify-content:flex-end"><span>${fmt(R.ca)} DH</span></div><div class="row"><span>Tickets</span><span>${R.count}</span></div>`;
   h+=Object.entries(R.pay).map(([k,v])=>`<div class="row"><span>${esc(k)}</span><span>${fmt(v)} DH</span></div>`).join('');
   if(R.remises||R.offert)h+=`<div class="row"><span>Remises / offerts</span><span>${fmt(R.remises+R.offert)}</span></div>`;
