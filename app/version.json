@@ -1,1 +1,1 @@
-{"version":"19","file":"app/caisse-v19.html","date":"2026-12-20","notes":"Tickets du service : nom des produits affiché."}
+{"version":"20","file":"app/caisse-v20.html","date":"2026-12-20","notes":"Une seule fenêtre de caisse à la fois (évite la perte de ventes) ; service en cours toujours compté dans « Aujourd'hui »."}

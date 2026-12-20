@@ -439,8 +439,9 @@ function migrate(){
   });
 }
 migrate();
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='19';
+var tabBlocked=false;
+function save(){if(tabBlocked)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
+const APP_VERSION='20';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -825,7 +826,7 @@ function blockLive(){
 }
 function periodBlocks(from,to,withLive){
   const L=(S.zs||[]).filter(z=>z.report).map(blockFromZ).filter(b=>b.day>=from&&b.day<=to);
-  if(withLive&&S.session){const d=ymd(S.session.openedAt);if(d>=from&&d<=to)L.push(blockLive())}
+  if(withLive&&S.session){const d=ymd(S.session.openedAt),td=ymd(new Date());if((d>=from&&d<=to)||(td>=from&&td<=to))L.push(blockLive())}
   return L;
 }
 function aggBlocks(L){
@@ -1728,6 +1729,29 @@ function firstRun(){
 }
 if('serviceWorker' in navigator&&/^https?:/.test(location.protocol)){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}
 const ONLINE_APP=/^https?:/.test(location.protocol);
+
+
+/* ================= v20 : une seule fenêtre de caisse à la fois ================= */
+(function(){
+  const LK='friendsPOS_lock',TAB='t'+Math.random().toString(36).slice(2),FRESHMS=9000;
+  let bc=null;try{bc=new BroadcastChannel('friendsPOS')}catch(e){}
+  const read=()=>{try{return JSON.parse(localStorage.getItem(LK)||'null')}catch(e){return null}};
+  const write=()=>{try{localStorage.setItem(LK,JSON.stringify({tab:TAB,at:Date.now()}))}catch(e){}};
+  function block(){
+    if(tabBlocked)return;tabBlocked=true;
+    const d=document.createElement('div');d.id='tabBlock';
+    d.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(31,53,65,.96);color:#F5F0E1;display:flex;align-items:center;justify-content:center;text-align:center;font:600 18px Arial,sans-serif;padding:30px';
+    d.innerHTML='<div style="max-width:560px"><div style="font-size:46px">⚠</div><div style="font-size:24px;font-weight:800;margin:10px 0">La caisse est déjà ouverte dans une autre fenêtre</div><div style="font-weight:400;line-height:1.5;opacity:.9">Pour ne perdre aucune vente, une seule fenêtre de caisse peut fonctionner à la fois.<br>Fermez cette fenêtre et utilisez l\'autre, ou utilisez celle-ci à la place.</div><button id="tbTake" style="margin-top:22px;padding:14px 26px;border:0;border-radius:12px;background:#E35A45;color:#fff;font-size:17px;font-weight:800;cursor:pointer">Utiliser cette fenêtre</button></div>';
+    document.body.appendChild(d);
+    d.querySelector('#tbTake').onclick=()=>{write();try{bc&&bc.postMessage({take:TAB})}catch(e){}location.reload()};
+  }
+  const l=read();
+  if(l&&l.tab!==TAB&&Date.now()-l.at<FRESHMS){block()}else write();
+  setInterval(()=>{if(tabBlocked)return;const c=read();if(c&&c.tab!==TAB&&Date.now()-c.at<FRESHMS){block();return}write()},3000);
+  if(bc)bc.onmessage=e=>{if(e.data&&e.data.take&&e.data.take!==TAB)block()};
+  window.addEventListener('storage',e=>{if(e.key===LK&&!tabBlocked){const c=read();if(c&&c.tab!==TAB)block()}});
+  window.addEventListener('beforeunload',()=>{const c=read();if(c&&c.tab===TAB)try{localStorage.removeItem(LK)}catch(e){}});
+})();
 
 /* ================= v5 : commandes en attente ================= */
 const waiting=()=>Object.values(S.open).filter(o=>o.key.startsWith('W:')&&o.lines.length).sort((a,b)=>a.openedAt.localeCompare(b.openedAt));
