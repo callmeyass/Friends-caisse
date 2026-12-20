@@ -441,7 +441,7 @@ function migrate(){
 migrate();
 var tabBlocked=false;
 function save(){if(tabBlocked)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='20';
+const APP_VERSION='21';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -906,19 +906,19 @@ function openTickets(){
   }
   if(JTab==='list'){
     body=(list.length?`<table class="list"><thead><tr><th>N°</th><th>Heure</th><th>Produits</th><th>Serveur</th><th>Règlement</th><th class="r">Total</th><th></th></tr></thead><tbody>
-   ${list.map(t=>`<tr class="${t.status==='cancelled'?'cx':''}"><td><b>${t.no}</b></td><td>${hm(t.date)}</td><td style="max-width:420px;line-height:1.35">${t.lines.map(l=>`<b>${l.qty}</b> ${esc(l.name)}${l.opt?` <small style="color:var(--muted)">(${esc(l.opt)})</small>`:''}${l.offert?' <small style="color:var(--coral2)">offert</small>':''}`).join(' · ')}</td>
+   ${list.map(t=>`<tr class="${t.status==='cancelled'?'cx':''}"><td><b>${t.no}</b>${t.recovered?' <span title="Récupéré depuis le Google Sheet" style="color:var(--teal)">⇅</span>':''}</td><td>${hm(t.date)}</td><td style="max-width:420px;line-height:1.35">${t.lines.map(l=>`<b>${l.qty}</b> ${esc(l.name)}${l.opt?` <small style="color:var(--muted)">(${esc(l.opt)})</small>`:''}${l.offert?' <small style="color:var(--coral2)">offert</small>':''}`).join(' · ')}</td>
      <td>${esc(t.serveur)}</td><td>${t.payments.map(p=>p.mode).join(' + ')}</td><td class="r num"><b>${fmt(t.total)}</b></td><td class="r"><button class="btn s" data-view="${t.no}">Voir</button></td></tr>`).join('')}
    </tbody></table>`:'<div class="empty">Aucun ticket pour ce service</div>')+(own?'<div class="hint" style="margin-top:8px">Le détail des tickets des jours passés est dans le Google Sheet (onglet Ventes).</div>':'');
   }
   openModal(`<div class="mh"><h3>Journal des ventes <small style="color:var(--muted);font-weight:400;font-size:13px">${own&&JTab!=='list'?pername:(S.session?'service ouvert le '+dt(S.session.openedAt):'')}</small></h3><button class="mx" data-close>×</button></div>
    <div class="mb">${tabs.length>1?`<div class="stabs">${tabs.map(([k,l])=>`<button data-jt="${k}" class="${k===JTab?'on':''}">${l}</button>`).join('')}</div>`:''}${body}</div>
-   ${own?'<div class="mf"><button class="btn" id="jRef">↻ Actualiser</button><button class="btn p" id="jPr">Imprimer le récap</button></div>':''}`,'wide',m=>{
+   ${own?'<div class="mf"><button class="btn" id="jSync">⇅ Vérifier avec Google Sheet</button><button class="btn" id="jRef">↻ Actualiser</button><button class="btn p" id="jPr">Imprimer le récap</button></div>':''}`,'wide',m=>{
     m.querySelectorAll('[data-jt]').forEach(b=>b.onclick=()=>{JTab=b.dataset.jt;openTickets()});
     m.querySelectorAll('[data-jp]').forEach(b=>b.onclick=()=>{JP={k:b.dataset.jp};openTickets()});
     const go=()=>{const f=m.querySelector('#jpF').value,t=m.querySelector('#jpT').value;if(!f||!t)return;JP={k:'custom',from:f<=t?f:t,to:f<=t?t:f};openTickets()};
     const F=m.querySelector('#jpF'),T=m.querySelector('#jpT');if(F){F.onchange=go;T.onchange=go}
     m.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>viewTicket(+b.dataset.view));
-    const j=m.querySelector('#jPr');if(j)j.onclick=()=>printJournal(buildReport(),V?{cats:A.cats,prods:A.prods,period:pername,A}:null);const rf=m.querySelector('#jRef');if(rf)rf.onclick=openTickets});
+    const j=m.querySelector('#jPr');if(j)j.onclick=()=>printJournal(buildReport(),V?{cats:A.cats,prods:A.prods,period:pername,A}:null);const rf=m.querySelector('#jRef');if(rf)rf.onclick=openTickets;const js=m.querySelector('#jSync');if(js)js.onclick=()=>{js.disabled=true;js.textContent='Vérification…';syncSalesFromSheet(false).then(()=>openTickets())}});
 }
 function printJournal(R,D){
   if(D&&D.A&&JP.k!=='today'){const A=D.A;
@@ -1145,8 +1145,9 @@ function openX(){
   openModal(`<div class="mh"><h3>Rapport X — service en cours <small style="color:var(--muted);font-weight:400">depuis ${dt(S.session.openedAt)}</small></h3><button class="mx" data-close>×</button></div>
    <div class="mb">${reportHTML(R)}</div><div class="mf"><button class="btn p" id="xPr">Imprimer</button></div>`,'wide',m=>m.querySelector('#xPr').onclick=()=>reportPrint(R,'RAPPORT X'));
 }
-function openZ(){
+function openZ(skipSync){
   if(!me()||!S.session)return boot();
+  if(!skipSync&&S.settings.sync.url){toast('Vérification des ventes avec Google…');Promise.race([syncSalesFromSheet(true),new Promise(r=>setTimeout(r,10000))]).finally(()=>openZ(true));return}
   for(const k in S.open)if(!S.open[k].lines.length)delete S.open[k];save();
   const busy=Object.values(S.open).filter(o=>o.lines.length);
   if(busy.length){
@@ -1635,6 +1636,8 @@ function checkAutoZ(){
     if(!late&&(Date.now()-lastAct<4*60e3||busy||$('#ov').classList.contains('on')))return; // quelqu'un travaille : on réessaie
     for(const k in S.open)if(!S.open[k].lines.length)delete S.open[k];
     if(busy){const o=S.open[UI.key];const k='W:'+uid();S.open[k]={...o,key:k,label:'Commande non finie (clôture auto)'};delete S.open[UI.key]}
+    if(!window.__azSynced&&S.settings.sync.url){window.__azSynced=true;Promise.race([syncSalesFromSheet(true),new Promise(r=>setTimeout(r,12000))]).finally(()=>checkAutoZ());return}
+    window.__azSynced=false;
     const R=buildReport();
     // service vide (aucune vente, aucune dépense, aucune annulation) : on le ferme sans clôture ni e-mail, le fond est gardé
     const sid=S.session.id;
@@ -1752,6 +1755,37 @@ const ONLINE_APP=/^https?:/.test(location.protocol);
   window.addEventListener('storage',e=>{if(e.key===LK&&!tabBlocked){const c=read();if(c&&c.tab!==TAB)block()}});
   window.addEventListener('beforeunload',()=>{const c=read();if(c&&c.tab===TAB)try{localStorage.removeItem(LK)}catch(e){}});
 })();
+
+
+/* ================= v21 : compléter le journal avec les ventes du Google Sheet ================= */
+var salesSyncAt=0;
+function syncSalesFromSheet(silent){
+  const u=S.settings.sync.url;if(!u||!S.session||tabBlocked)return Promise.resolve(0);
+  const sid=S.session.id;
+  return postJSON(u,{token:S.settings.sync.token,action:'sales',session:sid},20000).then(j=>{
+    if(!j.ok||!Array.isArray(j.sales)||!S.session||S.session.id!==sid)return 0;
+    salesSyncAt=Date.now();let added=0,changed=0;
+    const have=new Map(S.tickets.map(t=>[t.id,t]));
+    for(const x of j.sales){
+      const loc=have.get(x.id);
+      if(loc){if(x.status==='cancelled'&&loc.status!=='cancelled'){loc.status='cancelled';loc.cancel={motif:x.motif||'(Google Sheet)',by:'',date:x.date};changed++}continue}
+      const pays=[];if(x.especes)pays.push({mode:'Espèces',amount:x.especes});if(x.carte)pays.push({mode:'Carte',amount:x.carte});if(!pays.length&&x.offert)pays.push({mode:'Offert',amount:x.offert});
+      if(!pays.length)pays.push({mode:'Espèces',amount:x.total});
+      S.tickets.push({no:x.no,id:x.id,date:x.date,type:'direct',serveur:x.serveur,caissier:x.caissier,
+        lines:x.lines.map(l=>({pid:l.code,name:l.name,opt:l.opt,cat:(S.cats.find(c=>c.name===l.cat)||{}).id||l.cat,qty:l.qty,price:l.price,offert:l.offert?{motif:'(Google Sheet)'}:null})),
+        subtotal:x.subtotal,disc:x.remise,total:x.total,payments:pays,status:x.status,session:sid,recovered:true,
+        cancel:x.status==='cancelled'?{motif:x.motif||'',by:'',date:x.date}:undefined});
+      added++;
+    }
+    if(added||changed){S.tickets.sort((a,b)=>String(a.date).localeCompare(String(b.date)));S.seq.ticket=Math.max(S.seq.ticket,...S.tickets.map(t=>+t.no||0));
+      log('ventes récupérées du Google Sheet',{ajoutées:added,annulations:changed});save();renderAll();
+      if(!silent||added)toast(added+' vente(s) récupérée(s) depuis Google Sheet ✓')}
+    else if(!silent)toast('Journal complet : toutes les ventes du Google Sheet sont dans la caisse ✓');
+    return added;
+  }).catch(e=>{if(!silent)toast('Vérification Google impossible : '+(e.message||e));return 0});
+}
+setTimeout(()=>syncSalesFromSheet(true),8000);
+setInterval(()=>{if(Date.now()-salesSyncAt>10*60e3)syncSalesFromSheet(true)},5*60e3);
 
 /* ================= v5 : commandes en attente ================= */
 const waiting=()=>Object.values(S.open).filter(o=>o.key.startsWith('W:')&&o.lines.length).sort((a,b)=>a.openedAt.localeCompare(b.openedAt));
