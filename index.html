@@ -440,7 +440,7 @@ function migrate(){
 }
 migrate();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='17';
+const APP_VERSION='18';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -1635,6 +1635,11 @@ function checkAutoZ(){
     for(const k in S.open)if(!S.open[k].lines.length)delete S.open[k];
     if(busy){const o=S.open[UI.key];const k='W:'+uid();S.open[k]={...o,key:k,label:'Commande non finie (clôture auto)'};delete S.open[UI.key]}
     const R=buildReport();
+    // service vide (aucune vente, aucune dépense, aucune annulation) : on le ferme sans clôture ni e-mail, le fond est gardé
+    const sid=S.session.id;
+    if(!S.tickets.some(t=>t.session===sid)&&!S.expenses.some(e=>e.session===sid)){
+      log('service vide fermé automatiquement',{fond:S.session.fond});S.lastFond=S.session.fond;S.session=null;S.cur=null;save();
+      closeModal();renderAll();boot();return}
     doZ(R,{compte:R.attendu,ecart:0,note:'Clôture automatique ('+(S.settings.autoZ.at||'21:30')+') — espèces non comptées',fondLaisse:R.fond,by:'Automatique',auto:true},false,true);
   }catch(e){console.error(e)}
 }
