@@ -441,7 +441,7 @@ function migrate(){
 migrate();
 var tabBlocked=false;
 function save(){if(tabBlocked)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='28';
+const APP_VERSION='29';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -626,7 +626,7 @@ function renderTables(){
         <span><span class="tt num">${fmt(totalOf(o))} DH</span><br><span class="ti">${Math.floor(min/60)}h${pad2(min%60)} · ${esc(o.serveur)}${o.couverts?' · '+o.couverts+' couv.':''}</span></span></button>`}
     return `<button class="tbl" data-t="${esc(t)}"><span class="tn">${esc(t)}</span><span class="ti">Libre</span></button>`}).join('');
 }
-function renderCA(){try{const own=me()?.role==='owner';document.querySelectorAll('[data-m=depj]').forEach(x=>x.style.display=own?'':'none');$('#bCA').style.display=own?'':'none';const dl=$('#bDep span');if(dl)dl.textContent=own&&S.session?'Dépenses : '+fmt(sessExp().reduce((a,e)=>a+e.amount,0))+' DH':'Dépenses';const e=$('#caTot');if(own&&e)e.textContent='Ventes : '+fmt(S.session?buildReport().ca:0)+' DH'}catch(x){}}
+function renderCA(){try{const own=me()?.role==='owner';document.querySelectorAll('[data-m=depj]').forEach(x=>x.style.display=own?'':'none');$('#bCA').style.display=own?'':'none';const dl=$('#bDep span');if(dl)dl.textContent=own&&S.session?'Dépenses : '+fmt(sessExp().reduce((a,e)=>a+e.amount,0))+' DH':'Dépenses';const e=$('#caTot');if(own&&e){let ca=0;try{const td=ymd(new Date());ca=aggBlocks(periodBlocks(td,td,true)).ca}catch(_){ca=S.session?buildReport().ca:0}e.textContent="Ventes du jour : "+fmt(ca)+' DH'}}catch(x){}}
 function renderAll(){renderCA();
   const useT=S.settings.useTables;
   document.querySelector('.modes').style.display=useT?'':'none';
