@@ -441,7 +441,7 @@ function migrate(){
 migrate();
 var tabBlocked=false;
 function save(){if(tabBlocked)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='23';
+const APP_VERSION='24';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -1801,6 +1801,23 @@ function syncSalesFromSheet(silent){
 }
 setTimeout(()=>syncSalesFromSheet(true),8000);
 setInterval(()=>{if(Date.now()-salesSyncAt>10*60e3)syncSalesFromSheet(true)},5*60e3);
+
+
+/* ================= v24 : mise à jour automatique sans intervention ================= */
+(function(){
+  if(!/^https?:/.test(location.protocol))return;
+  let pending=null;
+  function idle(){const busy=Object.values(S.open||{}).some(o=>o.lines&&o.lines.length&&!String(o.key||'').startsWith('W:'));
+    return !busy&&!document.querySelector('#ov.on')&&Date.now()-lastAct>3*60e3}
+  function check(){
+    fetch('index.html?u='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{
+      const m=t.match(/const APP_VERSION='([^']+)'/);if(m&&m[1]!==APP_VERSION)pending=m[1];
+      if(pending&&idle()){log('mise à jour automatique',{de:APP_VERSION,vers:pending});cloudBackup(false);setTimeout(()=>location.reload(),1500)}
+    }).catch(()=>{});
+  }
+  setInterval(check,10*60e3);setTimeout(check,60e3);
+  setInterval(()=>{if(pending&&idle())location.reload()},60e3);
+})();
 
 /* ================= v5 : commandes en attente ================= */
 const waiting=()=>Object.values(S.open).filter(o=>o.key.startsWith('W:')&&o.lines.length).sort((a,b)=>a.openedAt.localeCompare(b.openedAt));
