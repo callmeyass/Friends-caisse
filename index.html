@@ -441,7 +441,7 @@ function migrate(){
 migrate();
 var tabBlocked=false;
 function save(){if(tabBlocked)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='22';
+const APP_VERSION='23';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -1628,7 +1628,11 @@ function checkAutoZ(){
   try{
     const a=S.settings.autoZ;if(!a?.on||!S.session)return;
     if(S.restoredAt&&Date.now()-new Date(S.restoredAt)<15*60e3)return; // juste après une restauration : on laisse le temps de vérifier
-    const now=new Date(),opened=new Date(S.session.openedAt),cut=lastCutoff(now);
+    const now=new Date();let opened=new Date(S.session.openedAt);
+    // horloge du PC corrigée après l'ouverture : date d'ouverture dans le futur -> on la ramène au premier ticket (ou à maintenant)
+    if(opened-now>5*60e3){const ts=S.tickets.filter(t=>t.session===S.session.id).map(t=>new Date(t.date)).filter(d=>d<=now).sort((a,b)=>a-b);
+      opened=ts[0]||new Date(now-60e3);S.session.openedAt=opened.toISOString();log('date d\'ouverture corrigée (horloge du PC)',{openedAt:S.session.openedAt});save()}
+    const cut=lastCutoff(now);
     const stale=now-opened>18*3600e3;
     if(!(opened<cut||stale))return;
     const late=now-cut>30*60e3||stale; // caisse restée ouverte (PC éteint, oubli)
