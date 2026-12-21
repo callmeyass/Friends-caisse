@@ -1,1 +1,1 @@
-{"version":"29","file":"app/caisse-v29.html","date":"2026-12-21","notes":"Bandeau : ventes du jour (même chiffre que le journal)."}
+{"version":"30","file":"app/caisse-v30.html","date":"2026-12-21","notes":"Clôture automatique à 20h35, heure du Maroc (GMT), même si l horloge du PC est fausse."}

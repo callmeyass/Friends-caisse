@@ -410,7 +410,7 @@ function defaultState(){
   c.mats.forEach(m=>{m.stock=null;m.stockAt=null});
   return {v:2,
     settings:{shop:'Friends Coffee Shop & Bakery',address:'Meknès',phone:'',ice:'',footer:'Merci et à bientôt chez Friends !',
-      tableAlertMin:180,seuilEcart:20,autoZ:{on:true,at:'21:30'},autoPrint:true,
+      tableAlertMin:180,seuilEcart:20,autoZ:{on:true,at:'20:35'},autoPrint:true,
       rooms:[{name:'Intérieur',tables:'1-26'},{name:'Terrasse',tables:'T1-T12'},{name:'Salon',tables:'S1-S6'}],
       sync:{url:'',token:''}},
     users:[{id:'u1',name:'Yassine',role:'owner',pin:'1234'},{id:'u2',name:'Manager',role:'manager',pin:'1111'},{id:'u3',name:'Employé',role:'serveur',pin:'2222'}],
@@ -420,7 +420,7 @@ function defaultState(){
 let S;var cloudDirty=false,FRESH=false;
 try{const raw=localStorage.getItem(KEY);if(raw)S=JSON.parse(raw);else{S=defaultState();FRESH=true}}catch(e){S=defaultState();FRESH=true}
 function migrate(){
-  const s=S.settings;if(!Array.isArray(S.expHist))S.expHist=[];if(!s.autoZ)s.autoZ={on:true,at:'21:30'};
+  const s=S.settings;if(!Array.isArray(S.expHist))S.expHist=[];if(!s.autoZ)s.autoZ={on:true,at:'20:35'};if(!s.autoZ.v30){s.autoZ.v30=true;if(s.autoZ.at==='21:30')s.autoZ.at='20:35'}
   s.ticket=Object.assign({showNo:true,logo:true,header:'',wifi:'',size:12,showServeur:true,showOpts:true,copies:1,ml:2,tw:58,top:15,pw:72,bot:15},s.ticket||{});
   s.prep=Object.assign({enabled:true,autoDirect:true},s.prep||{});
   if(!s.ticket.v4){s.ticket.showServeur=false;s.ticket.v4=true}
@@ -441,7 +441,7 @@ function migrate(){
 migrate();
 var tabBlocked=false;
 function save(){if(tabBlocked)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='29';
+const APP_VERSION='30';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -1319,7 +1319,7 @@ function drawSettings(){
   if(setTab==='shop')body=`<div class="form">
     <label>Nom</label><input data-s="shop" value="${esc(s.shop)}"><label>Adresse</label><input data-s="address" value="${esc(s.address)}">
     <label>Téléphone</label><input data-s="phone" value="${esc(s.phone)}"><label>ICE</label><input data-s="ice" value="${esc(s.ice)}">
-    <label>Clôture automatique</label><div class="row2"><label style="font-weight:400"><input type="checkbox" id="azOn" ${s.autoZ?.on?'checked':''}> Clôturer automatiquement à</label><input type="time" id="azAt" class="in" value="${esc(s.autoZ?.at||'21:30')}" style="max-width:130px"></div>
+    <label>Clôture automatique</label><div class="row2"><label style="font-weight:400"><input type="checkbox" id="azOn" ${s.autoZ?.on?'checked':''}> Clôturer automatiquement à (heure du Maroc)</label><input type="time" id="azAt" class="in" value="${esc(s.autoZ?.at||'20:35')}" style="max-width:130px"></div>
     <div class="hint">Si la caisse n'a pas été clôturée à la main, la clôture Z se fait seule à cette heure (espèces non comptées) et le récap part par e-mail. Si le PC est éteint, elle se fait à la prochaine ouverture de la caisse.</div>
     <label>Seuil d'écart de caisse (DH)</label><input data-s="seuilEcart" type="number" value="${s.seuilEcart}"><div class="hint">Au-delà, l'écart est signalé en rouge et un commentaire est obligatoire.</div>
     <label>Alerte table (min)</label><input data-s="tableAlertMin" type="number" value="${s.tableAlertMin}">
@@ -1350,7 +1350,7 @@ function drawSettings(){
    <div class="mb"><div class="stabs">${tabs.map(([k,l])=>`<button data-tab="${k}" class="${k===setTab?'on':''}">${l}</button>`).join('')}</div>${body}</div>
    <div class="mf"><button class="btn p" data-close>Fermer</button></div>`,'wide',m=>{
     m.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{setTab=b.dataset.tab;drawSettings()});
-    {const on=m.querySelector('#azOn'),at=m.querySelector('#azAt');if(on){const up=()=>{s.autoZ={on:on.checked,at:at.value||'21:30'};save();toast(on.checked?'Clôture automatique à '+s.autoZ.at:'Clôture automatique désactivée')};on.onchange=up;at.onchange=up}}
+    {const on=m.querySelector('#azOn'),at=m.querySelector('#azAt');if(on){const up=()=>{s.autoZ={on:on.checked,at:at.value||'20:35',v30:true};save();toast(on.checked?'Clôture automatique à '+s.autoZ.at:'Clôture automatique désactivée')};on.onchange=up;at.onchange=up}}
     m.querySelectorAll('[data-s]').forEach(i=>i.onchange=()=>{s[i.dataset.s]=i.type==='checkbox'?i.checked:i.type==='number'?+i.value:i.value;save();if(i.dataset.s==='useTables')renderAll();toast('Enregistré')});
     m.querySelectorAll('[data-y]').forEach(i=>i.onchange=()=>{s.sync[i.dataset.y]=i.value.trim();lastErr='';save();renderSync();toast('Enregistré')});
     const q=sel=>m.querySelector(sel);
@@ -1696,7 +1696,18 @@ function djMail(L,T){
 
 /* ================= v11 : clôture automatique ================= */
 let lastAct=Date.now();['pointerdown','keydown'].forEach(ev=>document.addEventListener(ev,()=>{lastAct=Date.now()},true));
-function lastCutoff(now){const [h,m]=(S.settings.autoZ?.at||'21:30').split(':').map(Number);const c=new Date(now);c.setHours(h||0,m||0,0,0);if(c>now)c.setDate(c.getDate()-1);return c}
+/* v30 : l'heure de clôture est l'heure du MAROC, même si l'horloge ou le fuseau du PC sont faux.
+   clockOff = avance de l'horloge du PC sur l'heure réelle (mesurée avec l'heure du serveur Vercel). */
+let clockOff=0;
+function measureClock(){if(!/^https?:/.test(location.protocol))return;const t0=Date.now();
+  fetch('index.html?t='+t0,{method:'HEAD',cache:'no-store'}).then(r=>{const d=Date.parse(r.headers.get('Date')||'');if(!d)return;
+    const t1=Date.now(),off=Math.round((t0+t1)/2-d-500);if(Math.abs(off-clockOff)>60e3)log('horloge du PC',{ecart_min:Math.round(off/60e3)});clockOff=off}).catch(()=>{})}
+measureClock();setInterval(measureClock,30*60e3);
+// Maroc = GMT toute l'année depuis le 20/09/2026 (décret 2.26.530) : l'heure du Maroc = heure UTC réelle
+function casaMin(trueMs){const d=new Date(trueMs);return d.getUTCHours()*60+d.getUTCMinutes()+d.getUTCSeconds()/60}
+function lastCutoff(now){const [h,m]=(S.settings.autoZ?.at||'20:35').split(':').map(Number);const cm=(h||0)*60+(m||0);
+  try{const tr=+now-clockOff;const w=casaMin(tr);let cut=tr-(w-cm)*60e3;if(w<cm)cut-=864e5;return new Date(Math.round(cut/1000)*1000+clockOff)}
+  catch(e){const c=new Date(now);c.setHours(h||0,m||0,0,0);if(c>now)c.setDate(c.getDate()-1);return c}}
 function checkAutoZ(){
   try{
     const a=S.settings.autoZ;if(!a?.on||!S.session)return;
@@ -1721,7 +1732,7 @@ function checkAutoZ(){
     if(!S.tickets.some(t=>t.session===sid)&&!S.expenses.some(e=>e.session===sid)){
       log('service vide fermé automatiquement',{fond:S.session.fond});S.lastFond=S.session.fond;S.session=null;S.cur=null;save();
       closeModal();renderAll();boot();return}
-    doZ(R,{compte:R.attendu,ecart:0,note:'Clôture automatique ('+(S.settings.autoZ.at||'21:30')+') — espèces non comptées',fondLaisse:R.fond,by:'Automatique',auto:true},false,true);
+    doZ(R,{compte:R.attendu,ecart:0,note:'Clôture automatique ('+(S.settings.autoZ.at||'20:35')+', heure du Maroc) — espèces non comptées',fondLaisse:R.fond,by:'Automatique',auto:true},false,true);
   }catch(e){console.error(e)}
 }
 setInterval(checkAutoZ,30000);setTimeout(checkAutoZ,3000);
