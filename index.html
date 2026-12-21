@@ -441,7 +441,7 @@ function migrate(){
 migrate();
 var tabBlocked=false;
 function save(){if(tabBlocked)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='26';
+const APP_VERSION='27';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -885,7 +885,7 @@ function fixOldZs(){
       const T=pick.map(x=>{const pays=[];if(x.especes)pays.push({mode:'Espèces',amount:x.especes});if(x.carte)pays.push({mode:'Carte',amount:x.carte});
         if(!pays.length)pays.push({mode:x.offert?'Offert':'Espèces',amount:x.offert||x.total});
         return {id:x.id,no:x.no,serveur:x.serveur,date:x.date,status:x.status,total:x.total,disc:x.remise,payments:pays,lines:(x.lines||[]).map(l=>({name:l.name,opt:l.opt,cat:l.cat,qty:l.qty,price:l.price,offert:l.offert?{}:null}))}});
-      if(!z.byDay){z.byDay=splitByDay(T);if(rest){const d0=Object.keys(z.byDay).sort()[0],B=z.byDay[d0];B.ca=r2(B.ca+rest);B.count+=restN;B.pay['Espèces']=r2((B.pay['Espèces']||0)+rest)}}z.tids=pick.map(x=>x.id);keepClosed(T,z.no);{const I=new Set(z.tids);const n0=S.tickets.length;S.tickets=S.tickets.filter(t=>!I.has(t.id));if(S.tickets.length<n0)log('doublons retirés (ventes déjà clôturées)',{n:n0-S.tickets.length})}log('clôture répartie par jour',{z:z.no,jours:Object.fromEntries(Object.entries(z.byDay).map(([d,b])=>[d,b.ca]))})}
+      if(!z.byDay||!Object.keys(z.byDay).length){z.byDay=splitByDay(T);if(rest){const d0=Object.keys(z.byDay).sort()[0],B=z.byDay[d0];B.ca=r2(B.ca+rest);B.count+=restN;B.pay['Espèces']=r2((B.pay['Espèces']||0)+rest)}}z.tids=pick.map(x=>x.id);keepClosed(T,z.no);{const I=new Set(z.tids);const n0=S.tickets.length;S.tickets=S.tickets.filter(t=>!I.has(t.id));if(S.tickets.length<n0)log('doublons retirés (ventes déjà clôturées)',{n:n0-S.tickets.length})}log('clôture répartie par jour',{z:z.no,jours:Object.fromEntries(Object.entries(z.byDay).map(([d,b])=>[d,b.ca]))})}
     else log('clôture non répartie (Google Sheet différent)',{z:z.no,sheet:paid(own),caisse:target});
     save();renderAll();
   }).catch(()=>{}).finally(()=>{zSplitBusy=false;setTimeout(fixOldZs,2000)});
