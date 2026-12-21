@@ -1,1 +1,1 @@
-{"version":"25","file":"app/caisse-v25.html","date":"2026-12-21","notes":"Journal des ventes : chaque vente comptée au jour de son ticket ; plus de ventes clôturées reprises en double depuis Google Sheet."}
+{"version":"26","file":"app/caisse-v26.html","date":"2026-12-21","notes":"Journal des ventes : uniquement les ventes du jour, y compris celles déjà clôturées aujourd hui."}

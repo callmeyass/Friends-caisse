@@ -441,7 +441,7 @@ function migrate(){
 migrate();
 var tabBlocked=false;
 function save(){if(tabBlocked)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='25';
+const APP_VERSION='26';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -858,11 +858,13 @@ function periodBlocks(from,to,withLive){
   return L;
 }
 /* clôtures sur 2 jours faites avant v25 : on récupère leurs tickets dans le Google Sheet pour les répartir par jour */
+function keepClosed(T,no){const lim=ymd(new Date(Date.now()-2*864e5));const have=new Set((S.closedT||[]).map(t=>t.id));
+  S.closedT=(S.closedT||[]).concat(T.filter(t=>!have.has(t.id)).map(t=>({...t,zNo:no}))).filter(t=>ymd(t.date)>=lim)}
 let zSplitBusy=false;
 function fixOldZs(){
   const u=S.settings.sync?.url;if(!u||zSplitBusy||tabBlocked)return;
   const lim=ymd(new Date(Date.now()-31*864e5));
-  const z=(S.zs||[]).find(z=>z.report&&!z.byDay&&!z.splitTried&&z.session&&ymd(z.date)>=lim);
+  const lim2=ymd(new Date(Date.now()-864e5));const z=(S.zs||[]).find(z=>z.report&&z.session&&((!z.byDay&&!z.splitTried&&ymd(z.date)>=lim)||(!z.tixDone&&ymd(z.date)>=lim2)));
   if(!z)return;zSplitBusy=true;
   const d1=ymd(new Date(new Date(z.openedAt||z.date)-864e5)),d2=ymd(z.date);const days=[];
   for(let d=new Date(d1+'T12:00:00');ymd(d)<=d2&&days.length<5;d=new Date(+d+864e5))days.push(ymd(d));
@@ -876,12 +878,14 @@ function fixOldZs(){
     const paid=L=>r2(L.filter(x=>x.status!=='cancelled').reduce((a,x)=>a+(+x.total||0),0));
     const target=+z.report.ca||0;const F=Object.values(foreign).slice(0,10);let pick=null;
     for(let m=0;m<(1<<F.length)&&!pick;m++){const L=own.concat(...F.filter((_,i)=>m>>i&1));if(Math.abs(paid(L)-target)<0.01)pick=L}
-    z.splitTried=true;
+    z.splitTried=true;z.tixDone=true;
+    let rest=0,restN=0;
+    if(!pick&&own.length&&paid(own)<target){pick=own;rest=r2(target-paid(own));restN=Math.max(0,(+z.report.count||0)-own.filter(x=>x.status!=='cancelled').length)}
     if(pick&&pick.length){
       const T=pick.map(x=>{const pays=[];if(x.especes)pays.push({mode:'Espèces',amount:x.especes});if(x.carte)pays.push({mode:'Carte',amount:x.carte});
         if(!pays.length)pays.push({mode:x.offert?'Offert':'Espèces',amount:x.offert||x.total});
-        return {date:x.date,status:x.status,total:x.total,disc:x.remise,payments:pays,lines:(x.lines||[]).map(l=>({name:l.name,opt:l.opt,cat:l.cat,qty:l.qty,price:l.price,offert:l.offert?{}:null}))}});
-      z.byDay=splitByDay(T);z.tids=pick.map(x=>x.id);{const I=new Set(z.tids);const n0=S.tickets.length;S.tickets=S.tickets.filter(t=>!I.has(t.id));if(S.tickets.length<n0)log('doublons retirés (ventes déjà clôturées)',{n:n0-S.tickets.length})}log('clôture répartie par jour',{z:z.no,jours:Object.fromEntries(Object.entries(z.byDay).map(([d,b])=>[d,b.ca]))})}
+        return {id:x.id,no:x.no,serveur:x.serveur,date:x.date,status:x.status,total:x.total,disc:x.remise,payments:pays,lines:(x.lines||[]).map(l=>({name:l.name,opt:l.opt,cat:l.cat,qty:l.qty,price:l.price,offert:l.offert?{}:null}))}});
+      if(!z.byDay){z.byDay=splitByDay(T);if(rest){const d0=Object.keys(z.byDay).sort()[0],B=z.byDay[d0];B.ca=r2(B.ca+rest);B.count+=restN;B.pay['Espèces']=r2((B.pay['Espèces']||0)+rest)}}z.tids=pick.map(x=>x.id);keepClosed(T,z.no);{const I=new Set(z.tids);const n0=S.tickets.length;S.tickets=S.tickets.filter(t=>!I.has(t.id));if(S.tickets.length<n0)log('doublons retirés (ventes déjà clôturées)',{n:n0-S.tickets.length})}log('clôture répartie par jour',{z:z.no,jours:Object.fromEntries(Object.entries(z.byDay).map(([d,b])=>[d,b.ca]))})}
     else log('clôture non répartie (Google Sheet différent)',{z:z.no,sheet:paid(own),caisse:target});
     save();renderAll();
   }).catch(()=>{}).finally(()=>{zSplitBusy=false;setTimeout(fixOldZs,2000)});
@@ -919,8 +923,9 @@ function periodView(){
 function openTickets(){
   const own=me()?.role==='owner';if(!own)JTab='list';
   const V=own?periodView():null,A=V?.A;
-  const list=S.tickets.slice().reverse();
-  const tabs=own?[['dash','Tableau de bord'],['prods','Produits'],['list','Tickets du service ('+list.length+')']]:[['list','Tickets']];
+  const td=ymd(new Date());const curIds=new Set(S.tickets.map(t=>t.id));
+  const list=S.tickets.concat((S.closedT||[]).filter(t=>ymd(t.date)===td&&!curIds.has(t.id))).sort((a,b)=>new Date(a.date)-new Date(b.date)).reverse();
+  const tabs=own?[['dash','Tableau de bord'],['prods','Produits'],['list',"Tickets d'aujourd'hui ("+list.length+')']]:[['list','Tickets']];
   const pername=V?(V.from===V.to?(V.from===ymd(new Date())?"Aujourd'hui":dFR(V.from)):'du '+dFR(V.from)+' au '+dFR(V.to)):'';
   let body='';
   const per=own&&JTab!=='list'?`<div class="row2" style="flex-wrap:wrap;gap:8px;margin-bottom:12px">
@@ -964,9 +969,9 @@ function openTickets(){
   }
   if(JTab==='list'){
     body=(list.length?`<table class="list"><thead><tr><th>N°</th><th>Heure</th><th>Produits</th><th>Serveur</th><th>Règlement</th><th class="r">Total</th><th></th></tr></thead><tbody>
-   ${list.map(t=>`<tr class="${t.status==='cancelled'?'cx':''}"><td><b>${t.no}</b>${t.recovered?' <span title="Récupéré depuis le Google Sheet" style="color:var(--teal)">⇅</span>':''}</td><td>${hm(t.date)}</td><td style="max-width:420px;line-height:1.35">${t.lines.map(l=>`<b>${l.qty}</b> ${esc(l.name)}${l.opt?` <small style="color:var(--muted)">(${esc(l.opt)})</small>`:''}${l.offert?' <small style="color:var(--coral2)">offert</small>':''}`).join(' · ')}</td>
-     <td>${esc(t.serveur)}</td><td>${t.payments.map(p=>p.mode).join(' + ')}</td><td class="r num"><b>${fmt(t.total)}</b></td><td class="r"><button class="btn s" data-view="${t.no}">Voir</button></td></tr>`).join('')}
-   </tbody></table>`:'<div class="empty">Aucun ticket pour ce service</div>')+(own?'<div class="hint" style="margin-top:8px">Le détail des tickets des jours passés est dans le Google Sheet (onglet Ventes).</div>':'');
+   ${list.map(t=>`<tr class="${t.status==='cancelled'?'cx':''}"><td><b>${t.no}</b>${t.recovered?' <span title="Récupéré depuis le Google Sheet" style="color:var(--teal)">⇅</span>':''}${t.zNo?` <small style="color:var(--muted)">Z n°${t.zNo}</small>`:''}</td><td>${hm(t.date)}</td><td style="max-width:420px;line-height:1.35">${t.lines.map(l=>`<b>${l.qty}</b> ${esc(l.name)}${l.opt?` <small style="color:var(--muted)">(${esc(l.opt)})</small>`:''}${l.offert?' <small style="color:var(--coral2)">offert</small>':''}`).join(' · ')}</td>
+     <td>${esc(t.serveur)}</td><td>${t.payments.map(p=>p.mode).join(' + ')}</td><td class="r num"><b>${fmt(t.total)}</b></td><td class="r">${t.zNo?'<small style="color:var(--muted)">clôturé</small>':`<button class="btn s" data-view="${t.no}">Voir</button>`}</td></tr>`).join('')}
+   </tbody></table>`:'<div class="empty">Aucun ticket aujourd\'hui</div>')+(own?'<div class="hint" style="margin-top:8px">Le détail des tickets des jours passés est dans le Google Sheet (onglet Ventes).</div>':'');
   }
   openModal(`<div class="mh"><h3>Journal des ventes <small style="color:var(--muted);font-weight:400;font-size:13px">${own&&JTab!=='list'?pername:(S.session?'service ouvert le '+dt(S.session.openedAt):'')}</small></h3><button class="mx" data-close>×</button></div>
    <div class="mb">${tabs.length>1?`<div class="stabs">${tabs.map(([k,l])=>`<button data-jt="${k}" class="${k===JTab?'on':''}">${l}</button>`).join('')}</div>`:''}${body}</div>
@@ -1250,7 +1255,7 @@ function doZ(R,c,print,silent){
   S.seq.z++;const now=new Date().toISOString();
   const top=Object.entries(R.items).sort((a,b)=>b[1].amount-a[1].amount).slice(0,10).map(([k,v])=>({name:k,qty:v.qty,amount:r2(v.amount)}));
   const z={dash:DD?{arts:DD.arts,cats:DD.cats,groups:DD.groups,hours:DD.hours,prods:DD.prods,opts:DD.opts}:null,no:S.seq.z,id:uid(),session:S.session.id,openedAt:S.session.openedAt,openedBy:S.session.openedBy,date:now,report:R,...c,retrait:r2(c.compte-c.fondLaisse)};
-  {const ST=S.tickets.filter(t=>t.session===S.session.id);const by=splitByDay(ST);if(Object.keys(by).length>1)z.byDay=by;z.tids=ST.map(t=>t.id)}
+  {const ST=S.tickets.filter(t=>t.session===S.session.id);const by=splitByDay(ST);if(Object.keys(by).length>1)z.byDay=by;z.tids=ST.map(t=>t.id);z.tixDone=true;keepClosed(ST,z.no)}
   S.zs.push(z);if(S.zs.length>120)S.zs.shift();
   queue('closure',{id:z.id,no:z.no,session:z.session,...stamp(now),opened:stamp(z.openedAt),openedBy:z.openedBy,closedBy:c.by,
     ca:R.ca,tickets:R.count,couverts:R.couverts,panier:r2(R.avg),especes:r2(R.pay.Espèces),carte:r2(R.pay.Carte),offert:R.offert,remises:R.remises,annulations:R.cancelled.length,
