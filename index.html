@@ -441,7 +441,7 @@ function migrate(){
 migrate();
 var tabBlocked=false;
 function save(){if(tabBlocked)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='24';
+const APP_VERSION='25';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -819,16 +819,74 @@ function blockFromZ(z){
   for(const [k,v] of Object.entries(r.items||{})){let n=k;const m=k.match(/^(.*) \((.*)\)$/);if(m&&!S.prods.some(p=>p.name===k))n=m[1];const P=B.prods[n]||(B.prods[n]={qty:0,amount:0});P.qty+=v.qty;P.amount+=v.amount}
   return B;
 }
-function blockLive(){
-  const D=dashData(),R=D.R;
-  return {day:ymd(S.session.openedAt),live:true,ca:R.ca,count:R.count,pay:Object.assign({},R.pay),remises:R.remises,offert:R.offert,cxN:R.cancelled.length,cxA:R.cancelled.reduce((a,x)=>a+x.total,0),
-    arts:D.arts,cats:D.cats,groups:D.groups,hours:D.hours,prods:D.prods,opts:D.opts,unsold:D.unsold,D};
+/* v25 : chaque vente est rangée au jour de son ticket (une clôture qui couvre 2 jours est répartie) */
+function blockFromTickets(T,day){
+  const B={day,ca:0,count:0,pay:{},remises:0,offert:0,cxN:0,cxA:0,arts:0,cats:{},groups:{},hours:{},prods:{},opts:{}};
+  for(const t of T){
+    if(t.status==='cancelled'){B.cxN++;B.cxA+=+t.total||0;continue}
+    if(t.status!=='paid')continue;
+    B.ca+=+t.total||0;B.count++;B.remises+=+t.disc||0;
+    for(const p of t.payments||[]){if(p.mode==='Offert'){B.offert+=+p.amount||0;continue}B.pay[p.mode]=(B.pay[p.mode]||0)+(+p.amount||0)}
+    const h=new Date(t.date).getHours();(B.hours[h]=B.hours[h]||{ca:0,n:0}).ca+=+t.total||0;B.hours[h].n++;
+    for(const l of t.lines||[]){const v=l.offert?0:l.price*l.qty;B.arts+=l.qty;if(l.offert)B.offert+=l.price*l.qty;
+      const P=B.prods[l.name]||(B.prods[l.name]={qty:0,amount:0});P.qty+=l.qty;P.amount+=v;
+      const c=S.cats.find(x=>x.id===l.cat||x.name===l.cat);const cn=c?.name||'Autre',g=c?.group||'Autre';
+      const k=B.cats[cn]||(B.cats[cn]={qty:0,amount:0,color:c?.color||'#888'});k.qty+=l.qty;k.amount+=v;
+      const G=B.groups[g]||(B.groups[g]={qty:0,amount:0});G.qty+=l.qty;G.amount+=v;
+      if(l.opt)String(l.opt).split(/\s*·\s*/).forEach(o=>{o=o.replace(/\s*\(\+[^)]*\)/,'').trim();if(o)B.opts[o]=(B.opts[o]||0)+l.qty})}}
+  for(const k of ['ca','remises','offert','cxA'])B[k]=r2(B[k]);
+  return B;
+}
+function splitByDay(T){const by={};for(const t of T){const d=ymd(t.date);(by[d]=by[d]||[]).push(t)}
+  const out={};for(const [d,L] of Object.entries(by))out[d]=blockFromTickets(L,d);return out}
+function blocksOfZ(z){
+  if(z.byDay&&Object.keys(z.byDay).length)return Object.values(z.byDay).map(b=>({...b,z:z.no}));
+  return [blockFromZ(z)];
+}
+function blockLive(day){
+  const D=dashData();
+  const T=S.tickets.filter(t=>t.session===S.session.id&&ymd(t.date)===day);
+  const B=blockFromTickets(T,day);B.live=true;
+  const sold=new Set(Object.keys(B.prods));B.unsold=S.prods.filter(p=>p.active&&!sold.has(p.name));B.D=D;
+  return B;
 }
 function periodBlocks(from,to,withLive){
-  const L=(S.zs||[]).filter(z=>z.report).map(blockFromZ).filter(b=>b.day>=from&&b.day<=to);
-  if(withLive&&S.session){const d=ymd(S.session.openedAt),td=ymd(new Date());if((d>=from&&d<=to)||(td>=from&&td<=to))L.push(blockLive())}
+  const L=[];for(const z of (S.zs||[]).filter(z=>z.report))for(const b of blocksOfZ(z))if(b.day>=from&&b.day<=to)L.push(b);
+  if(withLive&&S.session){const days=[...new Set(S.tickets.filter(t=>t.session===S.session.id).map(t=>ymd(t.date)))];
+    const td=ymd(new Date());if(!days.includes(td))days.push(td);
+    for(const d of days)if(d>=from&&d<=to)L.push(blockLive(d))}
   return L;
 }
+/* clôtures sur 2 jours faites avant v25 : on récupère leurs tickets dans le Google Sheet pour les répartir par jour */
+let zSplitBusy=false;
+function fixOldZs(){
+  const u=S.settings.sync?.url;if(!u||zSplitBusy||tabBlocked)return;
+  const lim=ymd(new Date(Date.now()-31*864e5));
+  const z=(S.zs||[]).find(z=>z.report&&!z.byDay&&!z.splitTried&&z.session&&ymd(z.date)>=lim);
+  if(!z)return;zSplitBusy=true;
+  const d1=ymd(new Date(new Date(z.openedAt||z.date)-864e5)),d2=ymd(z.date);const days=[];
+  for(let d=new Date(d1+'T12:00:00');ymd(d)<=d2&&days.length<5;d=new Date(+d+864e5))days.push(ymd(d));
+  const reqs=[{session:z.session,day:''}].concat(days.map(d=>({session:'',day:d})));
+  Promise.all(reqs.map(r=>postJSON(u,{token:S.settings.sync.token,action:'sales',...r},20000))).then(R=>{
+    if(!R.every(j=>j.ok&&Array.isArray(j.sales)))return;
+    const seen=new Map();R.forEach(j=>j.sales.forEach(x=>seen.set(x.id,x)));
+    const known=new Set((S.zs||[]).map(x=>x.session).concat(S.session?[S.session.id]:[]));
+    const own=[...seen.values()].filter(x=>x.session===z.session);
+    const foreign={};for(const x of seen.values())if(x.session&&!known.has(x.session)){const t=new Date(x.date);if(t<=new Date(z.date))(foreign[x.session]=foreign[x.session]||[]).push(x)}
+    const paid=L=>r2(L.filter(x=>x.status!=='cancelled').reduce((a,x)=>a+(+x.total||0),0));
+    const target=+z.report.ca||0;const F=Object.values(foreign).slice(0,10);let pick=null;
+    for(let m=0;m<(1<<F.length)&&!pick;m++){const L=own.concat(...F.filter((_,i)=>m>>i&1));if(Math.abs(paid(L)-target)<0.01)pick=L}
+    z.splitTried=true;
+    if(pick&&pick.length){
+      const T=pick.map(x=>{const pays=[];if(x.especes)pays.push({mode:'Espèces',amount:x.especes});if(x.carte)pays.push({mode:'Carte',amount:x.carte});
+        if(!pays.length)pays.push({mode:x.offert?'Offert':'Espèces',amount:x.offert||x.total});
+        return {date:x.date,status:x.status,total:x.total,disc:x.remise,payments:pays,lines:(x.lines||[]).map(l=>({name:l.name,opt:l.opt,cat:l.cat,qty:l.qty,price:l.price,offert:l.offert?{}:null}))}});
+      z.byDay=splitByDay(T);z.tids=pick.map(x=>x.id);{const I=new Set(z.tids);const n0=S.tickets.length;S.tickets=S.tickets.filter(t=>!I.has(t.id));if(S.tickets.length<n0)log('doublons retirés (ventes déjà clôturées)',{n:n0-S.tickets.length})}log('clôture répartie par jour',{z:z.no,jours:Object.fromEntries(Object.entries(z.byDay).map(([d,b])=>[d,b.ca]))})}
+    else log('clôture non répartie (Google Sheet différent)',{z:z.no,sheet:paid(own),caisse:target});
+    save();renderAll();
+  }).catch(()=>{}).finally(()=>{zSplitBusy=false;setTimeout(fixOldZs,2000)});
+}
+setTimeout(fixOldZs,12000);setInterval(fixOldZs,10*60e3);
 function aggBlocks(L){
   const A={ca:0,count:0,pay:{},remises:0,offert:0,cxN:0,cxA:0,arts:0,cats:{},groups:{},hours:{},prods:{},opts:{},days:{},n:L.length};
   const add=(T,S2)=>{for(const [k,v] of Object.entries(S2||{})){const t=T[k]||(T[k]={qty:0,amount:0});t.qty+=+v.qty||0;t.amount+=+v.amount||0;if(v.color)t.color=v.color}};
@@ -851,7 +909,7 @@ function periodView(){
   const P=aggBlocks(periodBlocks(pf,pt,false));
   let cmp=null;
   if(n===1){const lw=ymd(new Date(new Date(from)-7*864e5));const W=aggBlocks(periodBlocks(lw,lw,false));
-    const prev7=(S.zs||[]).filter(z=>z.report).map(blockFromZ).filter(b=>b.day<from).slice(-7);const M=prev7.length?aggBlocks(prev7):null;
+    const prev7=(S.zs||[]).filter(z=>z.report).flatMap(blocksOfZ).filter(b=>b.day<from).slice(-7);const M=prev7.length?aggBlocks(prev7):null;
     const dn=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'][new Date(from).getDay()];
     cmp=[{lab:'vs '+dn+' dernier',X:W.n?W:null},{lab:'vs moy. 7 services',X:M?{ca:M.ca/M.n,count:M.count/M.n,avg:M.avg,arts:M.arts/M.n}:null}]}
   else cmp=[{lab:'vs période précédente',X:P.n?P:null}];
@@ -1192,6 +1250,7 @@ function doZ(R,c,print,silent){
   S.seq.z++;const now=new Date().toISOString();
   const top=Object.entries(R.items).sort((a,b)=>b[1].amount-a[1].amount).slice(0,10).map(([k,v])=>({name:k,qty:v.qty,amount:r2(v.amount)}));
   const z={dash:DD?{arts:DD.arts,cats:DD.cats,groups:DD.groups,hours:DD.hours,prods:DD.prods,opts:DD.opts}:null,no:S.seq.z,id:uid(),session:S.session.id,openedAt:S.session.openedAt,openedBy:S.session.openedBy,date:now,report:R,...c,retrait:r2(c.compte-c.fondLaisse)};
+  {const ST=S.tickets.filter(t=>t.session===S.session.id);const by=splitByDay(ST);if(Object.keys(by).length>1)z.byDay=by;z.tids=ST.map(t=>t.id)}
   S.zs.push(z);if(S.zs.length>120)S.zs.shift();
   queue('closure',{id:z.id,no:z.no,session:z.session,...stamp(now),opened:stamp(z.openedAt),openedBy:z.openedBy,closedBy:c.by,
     ca:R.ca,tickets:R.count,couverts:R.couverts,panier:r2(R.avg),especes:r2(R.pay.Espèces),carte:r2(R.pay.Carte),offert:R.offert,remises:R.remises,annulations:R.cancelled.length,
@@ -1781,7 +1840,10 @@ function syncSalesFromSheet(silent){
     if(!Array.isArray(j.sales)||!S.session||S.session.id!==sid)return 0;
     salesSyncAt=Date.now();let added=0,changed=0;
     const have=new Map(S.tickets.map(t=>[t.id,t]));
+    const closed=new Set((S.zs||[]).map(z=>z.session).filter(Boolean)); // v25 : jamais reprendre une vente déjà clôturée
+    const closedIds=new Set((S.zs||[]).flatMap(z=>z.tids||[]));
     for(const x of j.sales){
+      if((x.session&&x.session!==sid&&closed.has(x.session))||closedIds.has(x.id))continue;
       const loc=have.get(x.id);
       if(loc){if(x.status==='cancelled'&&loc.status!=='cancelled'){loc.status='cancelled';loc.cancel={motif:x.motif||'(Google Sheet)',by:'',date:x.date};changed++}continue}
       const pays=[];if(x.especes)pays.push({mode:'Espèces',amount:x.especes});if(x.carte)pays.push({mode:'Carte',amount:x.carte});if(!pays.length&&x.offert)pays.push({mode:'Offert',amount:x.offert});
@@ -1799,6 +1861,11 @@ function syncSalesFromSheet(silent){
     return added;
   }).catch(e=>{if(!silent)toast('Vérification Google impossible : '+(e.message||e));return 0});
 }
+/* v25 : retire les ventes déjà clôturées qui auraient été reprises en double depuis le Google Sheet */
+(function(){const closed=new Set((S.zs||[]).map(z=>z.session).filter(Boolean));
+  const ids=new Set((S.zs||[]).flatMap(z=>z.tids||[]));
+  const dup=S.tickets.filter(t=>t.recovered&&((t.otherSession&&closed.has(t.otherSession))||ids.has(t.id)));
+  if(dup.length){S.tickets=S.tickets.filter(t=>!dup.includes(t));log('doublons retirés (ventes déjà clôturées)',{n:dup.length,total:r2(dup.reduce((a,t)=>a+(t.status==='paid'?+t.total||0:0),0)),tickets:dup.map(t=>t.no)});save()}})();
 setTimeout(()=>syncSalesFromSheet(true),8000);
 setInterval(()=>{if(Date.now()-salesSyncAt>10*60e3)syncSalesFromSheet(true)},5*60e3);
 
