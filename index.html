@@ -441,7 +441,7 @@ function migrate(){
 migrate();
 var tabBlocked=false;
 function save(){if(tabBlocked)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='30';
+const APP_VERSION='31';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -1719,7 +1719,7 @@ function checkAutoZ(){
     const cut=lastCutoff(now);
     const stale=now-opened>18*3600e3;
     if(!(opened<cut||stale))return;
-    const late=now-cut>30*60e3||stale; // caisse restée ouverte (PC éteint, oubli)
+    const late=now-cut>3*60e3||stale; // v31 : au plus 3 min de délai après l'heure de clôture // caisse restée ouverte (PC éteint, oubli)
     const cur=S.open[UI.key];const busy=cur&&cur.lines.length&&!UI.key.startsWith('W:');
     if(!late&&(Date.now()-lastAct<4*60e3||busy||$('#ov').classList.contains('on')))return; // quelqu'un travaille : on réessaie
     for(const k in S.open)if(!S.open[k].lines.length)delete S.open[k];
