@@ -1,1 +1,1 @@
-{"version":"31","file":"app/caisse-v31.html","date":"2026-12-22","notes":"Clôture automatique au plus tard 3 minutes après 20h35, même si la caisse est utilisée."}
+{"version":"32","file":"app/caisse-v32.html","date":"2026-12-22","notes":"Clôture automatique à 20h35 pile, quelles que soient les circonstances."}
