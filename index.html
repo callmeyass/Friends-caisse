@@ -441,7 +441,7 @@ function migrate(){
 migrate();
 var tabBlocked=false;
 function save(){if(tabBlocked)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='32';
+const APP_VERSION='33';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -1717,7 +1717,7 @@ function checkAutoZ(){
     if(opened-now>5*60e3){const ts=S.tickets.filter(t=>t.session===S.session.id).map(t=>new Date(t.date)).filter(d=>d<=now).sort((a,b)=>a-b);
       opened=ts[0]||new Date(now-60e3);S.session.openedAt=opened.toISOString();log('date d\'ouverture corrigée (horloge du PC)',{openedAt:S.session.openedAt});save()}
     const cut=lastCutoff(now);
-    const stale=now-opened>18*3600e3;
+    const stale=now-opened>26*3600e3; // v33 : un service ouvert après 20h35 dure jusqu'à 20h35 le lendemain (l'ancienne limite de 18 h le coupait en pleine journée)
     if(!(opened<cut||stale))return;
     const late=true; // v32 : clôture à l'heure exacte, quelles que soient les circonstances (commande en cours mise en attente) // caisse restée ouverte (PC éteint, oubli)
     const cur=S.open[UI.key];const busy=cur&&cur.lines.length&&!UI.key.startsWith('W:');

@@ -1,1 +1,1 @@
-{"version":"32","file":"app/caisse-v32.html","date":"2026-12-22","notes":"Clôture automatique à 20h35 pile, quelles que soient les circonstances."}
+{"version":"33","file":"app/caisse-v33.html","date":"2026-12-23","notes":"Plus de clôture en pleine journée : un service ouvert après 20h35 dure jusqu a 20h35 le lendemain."}
