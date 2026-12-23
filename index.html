@@ -441,7 +441,7 @@ function migrate(){
 migrate();
 var tabBlocked=false;
 function save(){if(tabBlocked)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('⚠ Mémoire pleine : faites une sauvegarde puis une clôture')}try{cloudDirty=true}catch(e){}}
-const APP_VERSION='33';
+const APP_VERSION='34';
 const ROLE={owner:'Propriétaire',manager:'Manager',serveur:'Employé'};
 const me=()=>S.users.find(u=>u.id===S.cur)||null;
 function log(a,d){S.log.push({t:new Date().toISOString(),u:me()?.name,a,d});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
@@ -1736,6 +1736,31 @@ function checkAutoZ(){
   }catch(e){console.error(e)}
 }
 setInterval(checkAutoZ,15000);setTimeout(checkAutoZ,3000);
+/* v34 : annulation de la Z n°6 du 23/12/2026 (clôture faite à tort à 14:41) :
+   ses ventes et dépenses reviennent dans le service en cours, la clôture du soir couvrira toute la journée */
+function undoZ6(){
+  try{
+    if(S.undoZ6||!S.session||tabBlocked)return;
+    const z=(S.zs||[]).find(z=>z.no===6&&String(z.date).slice(0,10)==='2026-12-23');
+    if(!z)return;
+    const sid=S.session.id;
+    const T=(S.closedT||[]).filter(t=>t.zNo===6);
+    if(T.length!==(z.report?.count||0)+((z.report?.cancelled||[]).length)&&T.filter(t=>t.status==='paid').length!==(z.report?.count||0)){log('annulation Z n°6 impossible : tickets introuvables',{trouves:T.length,attendus:z.report?.count});S.undoZ6='echec';save();return}
+    const have=new Set(S.tickets.map(t=>t.id));
+    for(const t of T){if(have.has(t.id))continue;const c={...t,session:sid};delete c.zNo;S.tickets.push(c)}
+    S.tickets.sort((a,b)=>new Date(a.date)-new Date(b.date));
+    S.closedT=(S.closedT||[]).filter(t=>t.zNo!==6);
+    const H={'Baguettes':'08:26','Bim':'13:51','Way market':'13:59'};
+    for(const d of (z.report?.depList||[])){const hm=H[d.label];const dt=hm?new Date('2026-12-23T'+hm+':00Z'):new Date(z.date);
+      S.expenses.push({id:uid(),date:dt.toISOString(),cat:d.cat,label:d.label,amount:d.amount,payer:d.payer,note:'repris de la Z n°6 annulée',by:d.by,session:sid})}
+    if(z.openedAt&&new Date(z.openedAt)<new Date(S.session.openedAt)){S.session.openedAt=z.openedAt}
+    S.zs=S.zs.filter(x=>x!==z);
+    S.undoZ6='ok';log('Z n°6 annulée : ventes et dépenses remises dans le service en cours',{ventes:z.report?.ca,tickets:T.length,depenses:z.report?.dep});
+    save();renderAll();toast('Clôture n°6 annulée : la journée continue dans le service en cours');
+  }catch(e){console.error(e)}
+}
+setInterval(undoZ6,5000);setTimeout(undoZ6,2000);
+
 
 
 /* ================= v14 : sauvegarde complète dans Google + installation sur un nouveau poste ================= */
