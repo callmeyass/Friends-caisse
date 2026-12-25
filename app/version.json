@@ -1,1 +1,1 @@
-{"version":"34","file":"app/caisse-v34.html","date":"2026-12-23","notes":"Annulation de la clôture Z n°6 faite à tort le 23/12 à 14h41."}
+{"version": "35", "file": "app/caisse-v35.html", "date": "2026-12-25", "notes": "Compteur du haut : « Ventes du service » (ventes depuis la dernière clôture), revient à 0 après chaque clôture Z."}
